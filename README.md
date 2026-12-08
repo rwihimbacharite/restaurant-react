@@ -1,14 +1,72 @@
-# Restaurant React
+# The Reserve
+
+A React restaurant-reservation app with a Spring Boot REST API and PostgreSQL persistence. The application is organized into separate `frontend/` and `backend/` projects.
+
+## Requirements
+
+- Java 21
+- Maven 3.9+
+- Node.js 20.19+ or 22.12+
+- PostgreSQL 14+
+
+## Database and administrator setup
+
+The backend reads local settings from `backend/.env`. Create it from the example:
+
+```powershell
+Copy-Item backend\.env.example backend\.env
+```
+
+Edit `backend/.env` and set `DB_PASSWORD` and `APP_ADMIN_PASSWORD` to values for your environment. The example uses the database `restaurant reservation` and PostgreSQL role `manager`, matching the original local setup. The administrator email defaults to `admin@thereserve.com`; its account is created on the first successful backend startup. Passwords are stored as BCrypt hashes.
+
+If you need to create the database and role, run the following in `psql` as a PostgreSQL administrator, replacing the example password:
+
+```sql
+CREATE ROLE manager WITH LOGIN PASSWORD 'replace-with-your-postgres-password';
+CREATE DATABASE "restaurant reservation" OWNER manager;
+```
+
+If the role or database already exists, do not run the corresponding create statement again; update the local `.env` values instead. Hibernate creates or updates the application's tables on startup.
+The application stores its tables in a dedicated `restaurant_app` schema, leaving any pre-existing public-schema tables untouched.
 
 ## Run locally
 
-Install dependencies and start the frontend and API server:
+Start the backend from a terminal:
 
-```sh
-npm install
-npm run start
+```powershell
+Set-Location backend
+mvn spring-boot:run
 ```
 
-The frontend runs on `http://localhost:5173` and the API server on `http://localhost:3001`.
+Start the frontend from a second terminal:
 
-The app uses `data/data.json` for local records. This file is intentionally ignored by Git. If it does not exist, the server reads the sanitized `data/data.example.json` starter data. Set a non-default admin password before using the app beyond local development.
+```powershell
+Set-Location frontend
+npm install
+npm run dev
+```
+
+Open `http://localhost:5173`. Vite proxies `/api` requests to the backend at `http://localhost:8080`.
+
+## Verify
+
+Run the backend integration tests using an in-memory H2 database:
+
+```powershell
+Set-Location backend
+mvn test
+```
+
+Build the frontend:
+
+```powershell
+Set-Location frontend
+npm run build
+```
+
+## API features
+
+- Create, read, modify, and cancel reservations; validate hours, time slots, party sizes, and table availability.
+- Register and authenticate users, with passwords hashed at rest.
+- Manage reservation statuses and dining tables from the administrator dashboard.
+- Keep restaurant settings, tables, reservations, and users in PostgreSQL through Spring Data JPA repositories.

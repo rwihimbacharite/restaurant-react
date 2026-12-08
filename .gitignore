@@ -3,3 +3,5 @@ dist/
 .env*
 !.env.example
 data/data.json
+backend/target/
+frontend/dist/

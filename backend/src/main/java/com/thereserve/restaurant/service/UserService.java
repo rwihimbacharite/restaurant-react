@@ -1,0 +1,157 @@
+package com.thereserve.restaurant.service;
+
+import com.thereserve.restaurant.dto.LoginRequest;
+import com.thereserve.restaurant.dto.AccountProfileResponse;
+import com.thereserve.restaurant.dto.ProfileUpdateRequest;
+import com.thereserve.restaurant.dto.UserRegistrationRequest;
+import com.thereserve.restaurant.dto.UserResponse;
+import com.thereserve.restaurant.model.AppUser;
+import com.thereserve.restaurant.model.Reservation;
+import com.thereserve.restaurant.repository.AppUserRepository;
+import com.thereserve.restaurant.repository.ReservationRepository;
+import org.springframework.http.HttpStatus;
+import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.time.Instant;
+import java.time.LocalDate;
+import java.util.Set;
+import java.util.LinkedHashSet;
+import java.util.Locale;
+
+@Service
+public class UserService {
+    private final AppUserRepository userRepository;
+    private final ReservationRepository reservationRepository;
+    private final PasswordEncoder passwordEncoder;
+
+    public UserService(
+            AppUserRepository userRepository,
+            ReservationRepository reservationRepository,
+            PasswordEncoder passwordEncoder
+    ) {
+        this.userRepository = userRepository;
+        this.reservationRepository = reservationRepository;
+        this.passwordEncoder = passwordEncoder;
+    }
+
+    @Transactional
+    public UserResponse register(UserRegistrationRequest request) {
+        String email = request.email().trim().toLowerCase(Locale.ROOT);
+        if (userRepository.existsByEmailIgnoreCase(email)) {
+            throw new ApiException(HttpStatus.CONFLICT, "Email already registered");
+        }
+        AppUser user = new AppUser(
+                request.name().trim(),
+                email,
+                request.phone() == null ? "" : request.phone().trim(),
+                passwordEncoder.encode(request.password()),
+                "user",
+                Instant.now()
+        );
+        return toResponse(userRepository.save(user));
+    }
+
+    @Transactional(readOnly = true)
+    public UserResponse login(LoginRequest request) {
+        AppUser user = userRepository.findByEmailIgnoreCase(request.email().trim())
+                .filter(existing -> passwordEncoder.matches(request.password(), existing.getPasswordHash()))
+                .orElseThrow(() -> new ApiException(HttpStatus.UNAUTHORIZED, "Invalid email or password"));
+        return toResponse(user);
+    }
+
+    @Transactional(readOnly = true)
+    public UserResponse findByEmail(String email) {
+        return toResponse(requireUser(email));
+    }
+
+    @Transactional(readOnly = true)
+    public AccountProfileResponse getProfile(String email) {
+        AppUser user = requireUser(email);
+        return new AccountProfileResponse(
+                toResponse(user),
+                user.getDietaryPreferences(),
+                user.getAllergies(),
+                Set.copyOf(user.getFavoriteRestaurantIds())
+        );
+    }
+
+    @Transactional
+    public AccountProfileResponse updateProfile(String email, ProfileUpdateRequest request) {
+        AppUser user = requireUser(email);
+        user.setName(request.name().trim());
+        user.setPhone(request.phone() == null ? "" : request.phone().trim());
+        user.setDietaryPreferences(request.dietaryPreferences() == null ? "" : request.dietaryPreferences().trim());
+        user.setAllergies(request.allergies() == null ? "" : request.allergies().trim());
+        return getProfile(email);
+    }
+
+    @Transactional
+    public AccountProfileResponse updateFavorites(String email, Set<String> restaurantIds) {
+        Set<String> validRestaurantIds = Set.of(
+                "the-reserve", "ember-oak", "saffron-garden", "la-maison", "sakura-table", "coastal-catch"
+        );
+        if (restaurantIds == null || restaurantIds.size() > validRestaurantIds.size()
+                || !validRestaurantIds.containsAll(restaurantIds)) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "Choose valid restaurants to save as favorites");
+        }
+        AppUser user = requireUser(email);
+        user.setFavoriteRestaurantIds(new LinkedHashSet<>(restaurantIds));
+        return getProfile(email);
+    }
+
+    @Transactional
+    public void changePassword(String email, String currentPassword, String newPassword) {
+        AppUser user = requireUser(email);
+        if (!passwordEncoder.matches(currentPassword, user.getPasswordHash())) {
+            throw new ApiException(HttpStatus.UNAUTHORIZED, "Current password is incorrect");
+        }
+        user.setPasswordHash(passwordEncoder.encode(newPassword));
+    }
+
+    @Transactional
+    public void deleteCurrentUser(String email, String currentPassword) {
+        AppUser user = requireUser(email);
+        if (user.getRole().equals("admin")) {
+            throw new ApiException(HttpStatus.FORBIDDEN, "Administrator accounts cannot be deleted here");
+        }
+        if (!passwordEncoder.matches(currentPassword, user.getPasswordHash())) {
+            throw new ApiException(HttpStatus.UNAUTHORIZED, "Current password is incorrect");
+        }
+        anonymizeReservations(user);
+        userRepository.delete(user);
+    }
+
+    @Transactional
+    public void delete(long id) {
+        AppUser user = userRepository.findById(id)
+                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "User not found"));
+        if (user.getRole().equals("admin")) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "The administrator account cannot be deleted");
+        }
+        anonymizeReservations(user);
+        userRepository.delete(user);
+    }
+
+    private void anonymizeReservations(AppUser user) {
+        for (Reservation reservation : reservationRepository.findByUser_IdOrderByDateDescTimeDesc(user.getId())) {
+            reservation.setName("Deleted account");
+            reservation.setContact("");
+            reservation.setUser(null);
+            if (Set.of("pending", "approved").contains(reservation.getStatus())
+                    && !reservation.getDate().isBefore(LocalDate.now())) {
+                reservation.setStatus("cancelled");
+            }
+        }
+    }
+
+    private AppUser requireUser(String email) {
+        return userRepository.findByEmailIgnoreCase(email)
+                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "User not found"));
+    }
+
+    private UserResponse toResponse(AppUser user) {
+        return new UserResponse(user.getId(), user.getName(), user.getEmail(), user.getPhone(), user.getRole(), user.getCreatedAt());
+    }
+}
