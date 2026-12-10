@@ -1,4 +1,4 @@
-import React from 'react'
+import React, { useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 
 const RESTAURANTS = [
@@ -53,6 +53,18 @@ const RESTAURANTS = [
 ]
 
 export default function HomePage() {
+  const [query, setQuery] = useState('')
+  const [sortBy, setSortBy] = useState('featured')
+  const restaurants = useMemo(() => {
+    const normalizedQuery = query.trim().toLocaleLowerCase()
+    const filtered = RESTAURANTS.filter(restaurant =>
+      `${restaurant.name} ${restaurant.cuisine}`.toLocaleLowerCase().includes(normalizedQuery))
+    if (sortBy === 'rating') {
+      return [...filtered].sort((a, b) => Number(b.rating.match(/\d+(?:\.\d+)?/)?.[0]) - Number(a.rating.match(/\d+(?:\.\d+)?/)?.[0]))
+    }
+    return filtered
+  }, [query, sortBy])
+
   return (
     <>
       <section className="hero" style={{ position: 'relative', overflow: 'hidden' }}>
@@ -90,8 +102,27 @@ export default function HomePage() {
         <section className="restaurants-section">
           <h2>Our Restaurants</h2>
           <p>Six unique dining experiences, one seamless reservation platform.</p>
+          <div className="form-row" style={{ alignItems: 'flex-end' }}>
+            <div className="form-group">
+              <label htmlFor="restaurant-search">Search by name or cuisine</label>
+              <input
+                id="restaurant-search"
+                type="search"
+                value={query}
+                onChange={event => setQuery(event.target.value)}
+                placeholder="e.g. Japanese"
+              />
+            </div>
+            <div className="form-group">
+              <label htmlFor="restaurant-sort">Sort restaurants</label>
+              <select id="restaurant-sort" value={sortBy} onChange={event => setSortBy(event.target.value)}>
+                <option value="featured">Featured</option>
+                <option value="rating">Highest rated</option>
+              </select>
+            </div>
+          </div>
           <div className="restaurants-grid">
-            {RESTAURANTS.map(r => (
+            {restaurants.map(r => (
               <div className="restaurant-card" key={r.id}>
                 <Link to={`/menu/${r.id}`}>
                   <img src={r.img} alt={r.name} loading="lazy" />
@@ -111,6 +142,7 @@ export default function HomePage() {
               </div>
             ))}
           </div>
+          {restaurants.length === 0 && <p role="status">No restaurants match your search.</p>}
         </section>
 
         <section className="card cta-card">

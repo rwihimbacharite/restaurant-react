@@ -1,16 +1,18 @@
 import React, { useEffect, useState } from 'react'
 import { useNavigate, useParams, Link } from 'react-router-dom'
-import { getData, createReservation, generateSlots } from '../api'
+import { getData, createReservation, createReservationHold, releaseReservationHold, joinWaitlist, generateSlots, getRestaurantDate } from '../api'
 import { MENUS, RESTAURANT_INFO } from './MenuPage'
 
 export default function CustomerPage() {
   const navigate = useNavigate()
   const { restaurantId } = useParams()
   const [selectedRestaurant, setSelectedRestaurant] = useState(restaurantId || '')
-  const [date, setDate] = useState(() => new Date().toISOString().split('T')[0])
+  const [date, setDate] = useState(() => getRestaurantDate())
   const [party, setParty] = useState(2)
   const [slots, setSlots] = useState(null)
   const [selected, setSelected] = useState(null)
+  const [reservationHold, setReservationHold] = useState(null)
+  const [seatingPreference, setSeatingPreference] = useState('any')
   const [preorder, setPreorder] = useState({})
   const [form, setForm] = useState({ name: '', contact: '', specialRequests: '' })
   const [error, setError] = useState('')
@@ -49,8 +51,50 @@ export default function CustomerPage() {
         restaurantId: selectedRestaurant,
         preorder: selectedItems,
         specialRequests: form.specialRequests,
+        seatingPreference,
+        holdToken: reservationHold?.token,
       })
-      navigate(`/confirmation/${res.id}`)
+      try { sessionStorage.setItem(`reservation-code-${res.id}`, res.confirmationCode) } catch {}
+      navigate(`/confirmation/${res.id}`, { state: { confirmationCode: res.confirmationCode } })
+    } catch (err) { setError(err.message) }
+  }
+
+  async function chooseSlot(time) {
+    setError('')
+    try {
+      if (reservationHold?.token) await releaseReservationHold(reservationHold.token)
+      const hold = await createReservationHold({
+        restaurantId: selectedRestaurant,
+        date,
+        time,
+        partySize: party,
+        seatingPreference,
+      })
+      setReservationHold(hold)
+      setSelected(time)
+    } catch (err) {
+      setError(err.message)
+    }
+  }
+
+  async function backToSlots() {
+    if (reservationHold?.token) {
+      try { await releaseReservationHold(reservationHold.token) }
+      catch (err) { setError(err.message) }
+    }
+    setReservationHold(null)
+    setSelected(null)
+  }
+
+  async function joinFullSlot(time) {
+    const name = window.prompt('Name for the waitlist')
+    if (!name?.trim()) return
+    const contact = window.prompt('Email or phone for waitlist updates')
+    if (!contact?.trim()) return
+    setError('')
+    try {
+      const entry = await joinWaitlist({ name: name.trim(), contact: contact.trim(), restaurantId: selectedRestaurant, date, time, partySize: party })
+      window.alert(`Added to the waitlist. Keep this confirmation code: ${entry.confirmationCode}`)
     } catch (err) { setError(err.message) }
   }
 
@@ -84,11 +128,27 @@ export default function CustomerPage() {
             </div>
             <div className="form-group">
               <label htmlFor="reservation-date">Date</label>
-              <input id="reservation-date" type="date" value={date} onChange={e => setDate(e.target.value)} />
+              <input
+                id="reservation-date"
+                type="date"
+                min={getRestaurantDate()}
+                max={getRestaurantDate(60)}
+                value={date}
+                onChange={e => setDate(e.target.value)}
+              />
             </div>
             <div className="form-group">
               <label htmlFor="party-size">Party Size</label>
               <input id="party-size" type="number" value={party} min={1} max={20} onChange={e => setParty(Number(e.target.value))} />
+            </div>
+            <div className="form-group">
+              <label htmlFor="search-seating-preference">Seating preference</label>
+              <select id="search-seating-preference" value={seatingPreference} onChange={e => setSeatingPreference(e.target.value)}>
+                <option value="any">No preference</option>
+                <option value="indoor">Indoor</option>
+                <option value="outdoor">Outdoor</option>
+                <option value="bar">Bar</option>
+              </select>
             </div>
             <button className="btn" onClick={search}>Search</button>
           </div>
@@ -100,12 +160,15 @@ export default function CustomerPage() {
                   key={s.time}
                   className={`slot ${s.available ? 'slot-available' : 'slot-taken'}`}
                   disabled={!s.available}
-                  onClick={() => setSelected(s.time)}
+                  onClick={() => chooseSlot(s.time)}
                 >
                   {s.time}<br /><small>{s.available ? 'Available' : 'Full'}</small>
                 </button>
               ))}
             </div>
+          )}
+          {slots?.some(slot => !slot.available) && (
+            <p><button className="btn btn-secondary" type="button" onClick={() => joinFullSlot(slots.find(slot => !slot.available)?.time)}>Join waitlist for a full time</button></p>
           )}
           {error && <p className="message error" style={{display:'block'}}>{error}</p>}
         </section>
@@ -118,17 +181,23 @@ export default function CustomerPage() {
               <div className="form-group"><label>Time</label><input readOnly value={selected} /></div>
               <div className="form-group">
                 <label>Party Size</label>
-                <input type="number" value={party} min={1} max={20} onChange={e => setParty(Number(e.target.value))} />
+                <input type="number" value={party} min={1} max={20} readOnly />
               </div>
             </div>
+            <p>Seating: {seatingPreference === 'any' ? 'No preference' : seatingPreference}</p>
+            <section aria-label="Booking summary" className="card">
+              <h3>Booking summary</h3>
+              <p>{restaurant?.name} · {date} at {selected} · {party} guests · {reservationHold?.tableName || 'Table held'}</p>
+              <p>Hold expires: {reservationHold?.expiresAt ? new Date(reservationHold.expiresAt).toLocaleTimeString() : '5 minutes after selecting a time'}</p>
+            </section>
             <div className="form-row">
               <div className="form-group">
-                <label>Name</label>
-                <input value={form.name} onChange={e => setForm(f => ({...f, name: e.target.value}))} placeholder="Full name" required />
+                <label htmlFor="booking-name">Name</label>
+                <input id="booking-name" value={form.name} onChange={e => setForm(f => ({...f, name: e.target.value}))} placeholder="Full name" required />
               </div>
               <div className="form-group">
-                <label>Contact</label>
-                <input value={form.contact} onChange={e => setForm(f => ({...f, contact: e.target.value}))} placeholder="email or phone" required />
+                <label htmlFor="booking-contact">Contact</label>
+                <input id="booking-contact" value={form.contact} onChange={e => setForm(f => ({...f, contact: e.target.value}))} placeholder="email or phone" required />
               </div>
             </div>
             <div className="form-group">
@@ -175,7 +244,7 @@ export default function CustomerPage() {
             )}
             {error && <p className="message error" style={{display:'block'}}>{error}</p>}
             <div className="form-actions">
-              <button type="button" className="btn btn-secondary" onClick={() => setSelected(null)}>Back</button>
+              <button type="button" className="btn btn-secondary" onClick={backToSlots}>Back</button>
               <button type="submit" className="btn">Confirm Reservation</button>
             </div>
           </form>

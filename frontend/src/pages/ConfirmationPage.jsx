@@ -1,18 +1,20 @@
 import React, { useEffect, useState } from 'react'
-import { useParams } from 'react-router-dom'
+import { useLocation, useParams } from 'react-router-dom'
 import { getReservation, cancelReservation, modifyReservation } from '../api'
 
 const STATUS_CLASS = { pending: 'badge-warning', approved: 'badge-success', seated: 'badge-info', cancelled: 'badge-danger', rejected: 'badge-danger', completed: 'badge-secondary' }
 
 export default function ConfirmationPage() {
   const { id } = useParams()
+  const { state } = useLocation()
+  const confirmationCode = state?.confirmationCode
   const [res, setRes] = useState(null)
   const [error, setError] = useState('')
   const [modifying, setModifying] = useState(false)
   const [form, setForm] = useState({})
 
   async function load() {
-    try { setRes(await getReservation(id)) }
+    try { setRes(await getReservation(id, confirmationCode)) }
     catch (err) { setError(err.message) }
   }
 
@@ -20,7 +22,7 @@ export default function ConfirmationPage() {
 
   async function cancel() {
     if (!confirm('Cancel this reservation?')) return
-    try { await cancelReservation(id); load() }
+    try { await cancelReservation(id, confirmationCode); load() }
     catch (err) { setError(err.message) }
   }
 
@@ -31,7 +33,7 @@ export default function ConfirmationPage() {
 
   async function submitModify(e) {
     e.preventDefault()
-    try { await modifyReservation(id, form); setModifying(false); load() }
+    try { await modifyReservation(id, form, confirmationCode); setModifying(false); load() }
     catch (err) { setError(err.message) }
   }
 

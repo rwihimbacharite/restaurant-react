@@ -17,6 +17,13 @@ public record ReservationResponse(
         Long tableId,
         String tableName,
         String status,
-        Instant createdAt
+        Instant createdAt,
+        String confirmationCode,
+        String seatingPreference,
+        String bookingSource,
+        Instant checkedInAt,
+        Instant seatingStartedAt,
+        Instant seatingEndedAt,
+        int durationMinutes
 ) {
 }

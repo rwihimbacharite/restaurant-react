@@ -19,6 +19,8 @@ public record ReservationCreateRequest(
         @NotNull LocalTime time,
         @Size(max = 50) String restaurantId,
         List<@Valid PreorderItemRequest> preorder,
-        @Size(max = 1000) String specialRequests
+        @Size(max = 1000) String specialRequests,
+        @Size(max = 64) String holdToken,
+        @Size(max = 40) String seatingPreference
 ) {
 }

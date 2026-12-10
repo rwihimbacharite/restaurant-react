@@ -18,6 +18,7 @@ import java.time.LocalDate;
 import java.time.LocalTime;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.UUID;
 
 @Entity
 @Table(name = "reservations")
@@ -55,6 +56,9 @@ public class Reservation {
     @Column(name = "special_requests", nullable = false, length = 1000)
     private String specialRequests = "";
 
+    @Column(name = "confirmation_code", unique = true, length = 32)
+    private String confirmationCode = UUID.randomUUID().toString().replace("-", "");
+
     @ManyToOne(optional = false)
     @JoinColumn(name = "table_id", nullable = false)
     private DiningTable table;
@@ -65,6 +69,27 @@ public class Reservation {
 
     @Column(nullable = false, length = 20)
     private String status;
+
+    @Column(name = "seating_preference", nullable = false, length = 40,
+            columnDefinition = "varchar(40) default 'any'")
+    private String seatingPreference = "any";
+
+    @Column(name = "booking_source", nullable = false, length = 30,
+            columnDefinition = "varchar(30) default 'online'")
+    private String bookingSource = "online";
+
+    @Column(name = "checked_in_at")
+    private Instant checkedInAt;
+
+    @Column(name = "seating_started_at")
+    private Instant seatingStartedAt;
+
+    @Column(name = "seating_ended_at")
+    private Instant seatingEndedAt;
+
+    @Column(name = "duration_minutes", nullable = false,
+            columnDefinition = "integer default 120")
+    private int durationMinutes = 120;
 
     @Column(name = "created_at", nullable = false)
     private Instant createdAt;
@@ -144,6 +169,10 @@ public class Reservation {
         return specialRequests;
     }
 
+    public String getConfirmationCode() {
+        return confirmationCode;
+    }
+
     public void setSpecialRequests(String specialRequests) {
         this.specialRequests = specialRequests;
     }
@@ -179,4 +208,17 @@ public class Reservation {
     public void setCreatedAt(Instant createdAt) {
         this.createdAt = createdAt;
     }
+
+    public String getSeatingPreference() { return seatingPreference; }
+    public void setSeatingPreference(String seatingPreference) { this.seatingPreference = seatingPreference; }
+    public String getBookingSource() { return bookingSource; }
+    public void setBookingSource(String bookingSource) { this.bookingSource = bookingSource; }
+    public Instant getCheckedInAt() { return checkedInAt; }
+    public void setCheckedInAt(Instant checkedInAt) { this.checkedInAt = checkedInAt; }
+    public Instant getSeatingStartedAt() { return seatingStartedAt; }
+    public void setSeatingStartedAt(Instant seatingStartedAt) { this.seatingStartedAt = seatingStartedAt; }
+    public Instant getSeatingEndedAt() { return seatingEndedAt; }
+    public void setSeatingEndedAt(Instant seatingEndedAt) { this.seatingEndedAt = seatingEndedAt; }
+    public int getDurationMinutes() { return durationMinutes; }
+    public void setDurationMinutes(int durationMinutes) { this.durationMinutes = durationMinutes; }
 }

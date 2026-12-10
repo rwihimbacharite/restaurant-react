@@ -43,29 +43,29 @@ export default function RegisterPage() {
         <form onSubmit={submit}>
           <div className="form-row">
             <div className="form-group">
-              <label>Full Name</label>
-              <input type="text" {...f('name')} placeholder="Jane Smith" required />
+              <label htmlFor="register-name">Full Name</label>
+              <input id="register-name" type="text" {...f('name')} placeholder="Jane Smith" required />
             </div>
             <div className="form-group">
-              <label>Phone (optional)</label>
-              <input type="tel" {...f('phone')} placeholder="+1 555 000 0000" />
+              <label htmlFor="register-phone">Phone (optional)</label>
+              <input id="register-phone" type="tel" {...f('phone')} placeholder="+1 555 000 0000" />
             </div>
           </div>
           <div className="form-group">
-            <label>Email Address</label>
-            <input type="email" {...f('email')} placeholder="you@example.com" required />
+            <label htmlFor="register-email">Email Address</label>
+            <input id="register-email" type="email" {...f('email')} placeholder="you@example.com" required />
           </div>
           <div className="form-row">
             <div className="form-group">
-              <label>Password</label>
-              <input type="password" {...f('password')} placeholder="Min. 6 characters" minLength={6} required />
+              <label htmlFor="register-password">Password</label>
+              <input id="register-password" type="password" {...f('password')} placeholder="Min. 6 characters" minLength={6} required />
             </div>
             <div className="form-group">
-              <label>Confirm Password</label>
-              <input type="password" {...f('confirm')} placeholder="Repeat password" required />
+              <label htmlFor="register-confirm">Confirm Password</label>
+              <input id="register-confirm" type="password" {...f('confirm')} placeholder="Repeat password" required />
             </div>
           </div>
-          {error && <p className="message error" style={{ display: 'block' }}>{error}</p>}
+          {error && <p className="message error" role="alert">{error}</p>}
           <button type="submit" className="btn btn-full">Create Account</button>
         </form>
         <p className="auth-switch">Already have an account? <Link to="/login">Sign in</Link></p>

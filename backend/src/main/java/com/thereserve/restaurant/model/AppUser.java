@@ -30,10 +30,10 @@ public class AppUser {
     @Column(nullable = false, length = 100)
     private String phone = "";
 
-    @Column(name = "dietary_preferences", nullable = false, length = 1000)
+    @Column(name = "dietary_preferences", nullable = false, length = 1000, columnDefinition = "varchar(1000) default ''")
     private String dietaryPreferences = "";
 
-    @Column(nullable = false, length = 1000)
+    @Column(nullable = false, length = 1000, columnDefinition = "varchar(1000) default ''")
     private String allergies = "";
 
     @ElementCollection

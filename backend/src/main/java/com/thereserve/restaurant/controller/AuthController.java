@@ -40,8 +40,8 @@ public class AuthController {
     }
 
     @GetMapping("/csrf")
-    public String csrf(CsrfToken csrfToken) {
-        return csrfToken.getToken();
+    public java.util.Map<String, String> csrf(CsrfToken csrfToken) {
+        return java.util.Map.of("token", csrfToken.getToken());
     }
 
     @PostMapping("/register")

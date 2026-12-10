@@ -5,6 +5,7 @@ import com.thereserve.restaurant.dto.AccountProfileResponse;
 import com.thereserve.restaurant.dto.ProfileUpdateRequest;
 import com.thereserve.restaurant.dto.UserRegistrationRequest;
 import com.thereserve.restaurant.dto.UserResponse;
+import com.thereserve.restaurant.dto.StaffAccountRequest;
 import com.thereserve.restaurant.model.AppUser;
 import com.thereserve.restaurant.model.Reservation;
 import com.thereserve.restaurant.repository.AppUserRepository;
@@ -64,6 +65,33 @@ public class UserService {
     @Transactional(readOnly = true)
     public UserResponse findByEmail(String email) {
         return toResponse(requireUser(email));
+    }
+
+    @Transactional(readOnly = true)
+    public java.util.List<UserResponse> getStaff() {
+        return userRepository.findAllByOrderByCreatedAtDesc().stream()
+                .filter(user -> Set.of("host", "manager").contains(user.getRole()))
+                .map(this::toResponse)
+                .toList();
+    }
+
+    @Transactional
+    public UserResponse createStaff(StaffAccountRequest request) {
+        String role = request.role().trim().toLowerCase(Locale.ROOT);
+        if (!Set.of("host", "manager").contains(role)) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "Staff role must be host or manager");
+        }
+        String email = request.email().trim().toLowerCase(Locale.ROOT);
+        if (userRepository.existsByEmailIgnoreCase(email)) {
+            throw new ApiException(HttpStatus.CONFLICT, "Email already registered");
+        }
+        if (request.password().getBytes(java.nio.charset.StandardCharsets.UTF_8).length > 72) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "Password must be at most 72 UTF-8 bytes");
+        }
+        AppUser staff = new AppUser(request.name().trim(), email,
+                request.phone() == null ? "" : request.phone().trim(),
+                passwordEncoder.encode(request.password()), role, Instant.now());
+        return toResponse(userRepository.save(staff));
     }
 
     @Transactional(readOnly = true)

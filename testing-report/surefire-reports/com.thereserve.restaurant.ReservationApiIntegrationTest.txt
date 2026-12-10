@@ -1,0 +1,4 @@
+-------------------------------------------------------------------------------
+Test set: com.thereserve.restaurant.ReservationApiIntegrationTest
+-------------------------------------------------------------------------------
+Tests run: 8, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 6.806 s -- in com.thereserve.restaurant.ReservationApiIntegrationTest

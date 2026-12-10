@@ -36,8 +36,9 @@ export default function LoginPage() {
         </div>
         <form onSubmit={submit}>
           <div className="form-group">
-            <label>Email Address</label>
+            <label htmlFor="login-email">Email Address</label>
             <input
+              id="login-email"
               type="email"
               value={form.email}
               onChange={e => setForm(f => ({ ...f, email: e.target.value }))}
@@ -47,8 +48,9 @@ export default function LoginPage() {
             />
           </div>
           <div className="form-group">
-            <label>Password</label>
+            <label htmlFor="login-password">Password</label>
             <input
+              id="login-password"
               type="password"
               value={form.password}
               onChange={e => setForm(f => ({ ...f, password: e.target.value }))}
@@ -57,7 +59,7 @@ export default function LoginPage() {
               required
             />
           </div>
-          {error && <p className="message error" style={{ display: 'block' }}>{error}</p>}
+          {error && <p className="message error" role="alert">{error}</p>}
           <button type="submit" className="btn btn-full" disabled={loading}>
             {loading ? 'Signing in...' : 'Sign In'}
           </button>

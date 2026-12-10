@@ -1,5 +1,22 @@
 const BASE = '/api'
 
+function dateTimeInZone(instant, timeZone) {
+  const parts = new Intl.DateTimeFormat('en-GB', {
+    timeZone,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    hourCycle: 'h23',
+  }).formatToParts(instant)
+  const part = type => parts.find(item => item.type === type)?.value || ''
+  return `${part('year')}-${part('month')}-${part('day')}T${part('hour')}:${part('minute')}`
+}
+
+export const getRestaurantDate = (days = 0) =>
+  dateTimeInZone(new Date(Date.now() + days * 24 * 60 * 60 * 1000), 'Africa/Kigali').slice(0, 10)
+
 async function safeFetch(url, options) {
   const method = (options?.method || 'GET').toUpperCase()
   const headers = new Headers(options?.headers || {})
@@ -11,7 +28,8 @@ async function safeFetch(url, options) {
       throw new Error('Cannot connect to server. Make sure the server is running.')
     }
     if (!tokenResponse.ok) throw new Error(`Could not prepare secure request (${tokenResponse.status})`)
-    headers.set('X-XSRF-TOKEN', await tokenResponse.json())
+    const csrf = await tokenResponse.json()
+    headers.set('X-XSRF-TOKEN', csrf.token)
   }
 
   let res
@@ -36,17 +54,44 @@ async function safeFetch(url, options) {
 export const getData = () => safeFetch(`${BASE}/data`)
 
 export const getAdminData = () => safeFetch(`${BASE}/admin/data`)
+export const getAdminStaff = () => safeFetch(`${BASE}/admin/staff`)
+export const getAdminReport = (start, end) =>
+  safeFetch(`${BASE}/admin/reports/reservations?start=${encodeURIComponent(start)}&end=${encodeURIComponent(end)}`)
+
+export const createStaff = body =>
+  safeFetch(`${BASE}/admin/staff`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
 
 export const createReservation = (body) =>
   safeFetch(`${BASE}/reservations`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
 
-export const getReservation = (id) => safeFetch(`${BASE}/reservations/${id}`)
+export const createReservationHold = (body) =>
+  safeFetch(`${BASE}/reservations/hold`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
 
-export const cancelReservation = (id) =>
-  safeFetch(`${BASE}/reservations/${id}/cancel`, { method: 'PUT' })
+export const releaseReservationHold = token =>
+  safeFetch(`${BASE}/reservations/hold/${encodeURIComponent(token)}`, { method: 'DELETE' })
 
-export const modifyReservation = (id, body) =>
-  safeFetch(`${BASE}/reservations/${id}`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
+export const joinWaitlist = body =>
+  safeFetch(`${BASE}/waitlist`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
+
+export const createReview = body =>
+  safeFetch(`${BASE}/account/reviews`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
+
+export const getRestaurantReviews = restaurantId =>
+  safeFetch(`${BASE}/restaurants/${encodeURIComponent(restaurantId)}/reviews`)
+
+function reservationCode(id, code) {
+  if (code) return code
+  try { return sessionStorage.getItem(`reservation-code-${id}`) || '' } catch { return '' }
+}
+
+export const getReservation = (id, code) =>
+  safeFetch(`${BASE}/reservations/${id}`, { headers: { 'X-Confirmation-Code': reservationCode(id, code) } })
+
+export const cancelReservation = (id, code) =>
+  safeFetch(`${BASE}/reservations/${id}/cancel`, { method: 'PUT', headers: { 'X-Confirmation-Code': reservationCode(id, code) } })
+
+export const modifyReservation = (id, body, code) =>
+  safeFetch(`${BASE}/reservations/${id}`, { method: 'PUT', headers: { 'Content-Type': 'application/json', 'X-Confirmation-Code': reservationCode(id, code) }, body: JSON.stringify(body) })
 
 export const updateStatus = (id, status) =>
   safeFetch(`${BASE}/admin/reservations/${id}/status`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ status }) })
@@ -62,19 +107,24 @@ export const deleteUser = (id) =>
 
 export function generateSlots(data, date, party, restaurantId = 'the-reserve') {
   const { openTime, closeTime, slotInterval } = data.restaurant
+  const diningDuration = data.restaurant.diningDurationMinutes || 120
+  const timeZone = data.restaurant.timeZone || 'Africa/Kigali'
   const toMins = t => { const [h, m] = t.split(':').map(Number); return h * 60 + m }
+  const earliest = dateTimeInZone(new Date(Date.now() + 60 * 60 * 1000), timeZone)
+  const latestDate = dateTimeInZone(new Date(Date.now() + 60 * 24 * 60 * 60 * 1000), timeZone).slice(0, 10)
   const openMins = toMins(openTime), closeMins = toMins(closeTime)
   const slots = []
-  for (let m = openMins; m < closeMins - slotInterval; m += slotInterval) {
+  for (let m = openMins; m <= closeMins - diningDuration; m += slotInterval) {
     const time = `${String(Math.floor(m / 60)).padStart(2,'0')}:${String(m % 60).padStart(2,'0')}`
-    const slotEnd = m + slotInterval
-    const available = data.tables.some(t => {
+    const slotEnd = m + diningDuration
+    const withinBookingWindow = `${date}T${time}` >= earliest && date <= latestDate
+    const available = withinBookingWindow && data.tables.some(t => {
       if (t.capacity < party) return false
       return !data.reservations.some(r => {
         if (r.tableId !== t.id || r.date !== date || (r.restaurantId || 'the-reserve') !== restaurantId) return false
-        if (r.status === 'rejected' || r.status === 'cancelled') return false
+        if (!['pending', 'approved', 'seated'].includes(r.status)) return false
         const rStart = toMins(r.time)
-        return m < rStart + slotInterval && slotEnd > rStart
+        return m < rStart + diningDuration && slotEnd > rStart
       })
     })
     slots.push({ time, available })

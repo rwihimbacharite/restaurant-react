@@ -1,21 +1,27 @@
 import React, { useState, useEffect } from 'react'
-import { getAdminData, updateStatus, addTable, editTable, deleteUser } from '../api'
+import { getAdminData, getAdminStaff, getAdminReport, createStaff, updateStatus, addTable, editTable, deleteUser } from '../api'
 
-const STATUS_CLASS = { pending: 'badge-warning', approved: 'badge-success', seated: 'badge-info', cancelled: 'badge-danger', rejected: 'badge-danger', completed: 'badge-secondary' }
+const STATUS_CLASS = { pending: 'badge-warning', approved: 'badge-success', arrived: 'badge-info', seated: 'badge-info', cancelled: 'badge-danger', rejected: 'badge-danger', no_show: 'badge-danger', completed: 'badge-secondary' }
 
 export default function AdminPage() {
   const [appData, setAppData] = useState(null)
+  const [staff, setStaff] = useState([])
+  const [report, setReport] = useState(null)
+  const [reportStart, setReportStart] = useState(new Date(new Date().getFullYear(), new Date().getMonth(), 1).toISOString().slice(0, 10))
+  const [reportEnd, setReportEnd] = useState(new Date().toISOString().slice(0, 10))
   const [tab, setTab] = useState('reservations')
   const [dateFilter, setDateFilter] = useState(new Date().toISOString().split('T')[0])
   const [statusFilter, setStatusFilter] = useState('')
-  const [newTable, setNewTable] = useState({ name: '', capacity: '' })
+  const [newTable, setNewTable] = useState({ name: '', capacity: '', location: 'indoor', type: 'standard' })
+  const [newStaff, setNewStaff] = useState({ name: '', email: '', phone: '', password: '', role: 'host' })
   const [tableEdits, setTableEdits] = useState({})
   const [error, setError] = useState('')
 
   async function reload() {
     try {
-      const data = await getAdminData()
+      const [data, staffData] = await Promise.all([getAdminData(), getAdminStaff()])
       setAppData(data)
+      setStaff(staffData)
     } catch { setError('Failed to load data.') }
   }
 
@@ -40,7 +46,7 @@ export default function AdminPage() {
   async function handleAddTable(e) {
     e.preventDefault()
     setError('')
-    try { await addTable(newTable); setNewTable({ name: '', capacity: '' }); await reload() }
+    try { await addTable(newTable); setNewTable({ name: '', capacity: '', location: 'indoor', type: 'standard' }); await reload() }
     catch (err) { setError(err.message) }
   }
 
@@ -59,6 +65,22 @@ export default function AdminPage() {
     catch (err) { setError(err.message) }
   }
 
+  async function handleCreateStaff(e) {
+    e.preventDefault()
+    setError('')
+    try {
+      await createStaff(newStaff)
+      setNewStaff({ name: '', email: '', phone: '', password: '', role: 'host' })
+      await reload()
+    } catch (err) { setError(err.message) }
+  }
+
+  async function loadReport() {
+    setError('')
+    try { setReport(await getAdminReport(reportStart, reportEnd)) }
+    catch (err) { setError(err.message) }
+  }
+
   if (!appData) return <main className="container"><p>Loading...</p></main>
 
   const reservations = appData.reservations
@@ -72,7 +94,7 @@ export default function AdminPage() {
       <h1>Admin Dashboard</h1>
 
       <div className="tabs">
-        {['reservations', 'tables', 'users'].map(t => (
+        {['reservations', 'tables', 'users', 'staff', 'reports'].map(t => (
           <button key={t} className={`tab ${tab === t ? 'active' : ''}`} onClick={() => setTab(t)}>
             {t.charAt(0).toUpperCase() + t.slice(1)}
             {t === 'users' && <span style={{ marginLeft: '0.4rem', background: '#e8d5c4', color: '#922b21', borderRadius: '10px', padding: '0 6px', fontSize: '0.75rem' }}>{users.length}</span>}
@@ -93,7 +115,7 @@ export default function AdminPage() {
               <label>Filter by Status</label>
               <select value={statusFilter} onChange={e => setStatusFilter(e.target.value)}>
                 <option value="">All</option>
-                {['pending','approved','seated','completed','cancelled','rejected'].map(s => <option key={s} value={s}>{s}</option>)}
+                {['pending','approved','arrived','seated','completed','cancelled','rejected','no_show'].map(s => <option key={s} value={s}>{s}</option>)}
               </select>
             </div>
             <button className="btn btn-secondary" onClick={reload}>↻ Refresh</button>
@@ -123,7 +145,13 @@ export default function AdminPage() {
                             <button className="btn btn-sm btn-danger" onClick={() => handleStatus(r, 'rejected')}>Reject</button>
                           </>}
                           {r.status === 'approved' && <>
+                            <button className="btn btn-sm btn-info" onClick={() => handleStatus(r, 'arrived')}>Check in</button>
+                            <button className="btn btn-sm btn-danger" onClick={() => handleStatus(r, 'no_show')}>No-show</button>
+                            <button className="btn btn-sm btn-danger" onClick={() => handleStatus(r, 'cancelled')}>Cancel</button>
+                          </>}
+                          {r.status === 'arrived' && <>
                             <button className="btn btn-sm btn-info" onClick={() => handleStatus(r, 'seated')}>Seat</button>
+                            <button className="btn btn-sm btn-danger" onClick={() => handleStatus(r, 'no_show')}>No-show</button>
                             <button className="btn btn-sm btn-danger" onClick={() => handleStatus(r, 'cancelled')}>Cancel</button>
                           </>}
                           {r.status === 'seated' && <button className="btn btn-sm" onClick={() => handleStatus(r, 'completed')}>Complete</button>}
@@ -152,15 +180,17 @@ export default function AdminPage() {
         <div className="card">
           <h2>Tables</h2>
           <table className="table">
-            <thead><tr><th>Name</th><th>Capacity</th><th>Status</th><th>Actions</th></tr></thead>
+            <thead><tr><th>Name</th><th>Capacity</th><th>Location</th><th>Type</th><th>Status</th><th>Actions</th></tr></thead>
             <tbody>
               {appData.tables.map(t => {
-                const edit = tableEdits[t.id] || { name: t.name, capacity: t.capacity }
+                const edit = tableEdits[t.id] || { name: t.name, capacity: t.capacity, location: t.location || 'indoor', type: t.type || 'standard' }
                 return (
                   <tr key={t.id}>
                     <td><input value={edit.name} style={{ width: 100 }} onChange={e => setTableEdits(te => ({ ...te, [t.id]: { ...edit, name: e.target.value } }))} /></td>
                     <td><input type="number" value={edit.capacity} min={1} max={20} style={{ width: 60 }} onChange={e => setTableEdits(te => ({ ...te, [t.id]: { ...edit, capacity: e.target.value } }))} /></td>
-                    <td><span className={`badge ${t.occupied ? 'badge-danger' : 'badge-success'}`}>{t.occupied ? 'Occupied' : 'Available'}</span></td>
+                    <td><select value={edit.location} onChange={e => setTableEdits(te => ({ ...te, [t.id]: { ...edit, location: e.target.value } }))}><option>indoor</option><option>outdoor</option><option>bar</option></select></td>
+                    <td><select value={edit.type} onChange={e => setTableEdits(te => ({ ...te, [t.id]: { ...edit, type: e.target.value } }))}><option>standard</option><option>booth</option><option>accessible</option><option>private</option></select></td>
+                    <td><span className={`badge ${t.occupied ? 'badge-danger' : 'badge-success'}`}>{t.operationalStatus || (t.occupied ? 'Occupied' : 'Available')}</span></td>
                     <td><button className="btn btn-sm" onClick={() => handleEditTable(t.id)}>Save</button></td>
                   </tr>
                 )
@@ -171,8 +201,10 @@ export default function AdminPage() {
           <h3>Add Table</h3>
           <form onSubmit={handleAddTable}>
             <div className="form-row">
-              <div className="form-group"><label>Name</label><input value={newTable.name} onChange={e => setNewTable(n => ({ ...n, name: e.target.value }))} placeholder="e.g. Table 7" required /></div>
-              <div className="form-group"><label>Capacity</label><input type="number" value={newTable.capacity} min={1} max={20} onChange={e => setNewTable(n => ({ ...n, capacity: e.target.value }))} required /></div>
+              <div className="form-group"><label htmlFor="new-table-name">Name</label><input id="new-table-name" value={newTable.name} onChange={e => setNewTable(n => ({ ...n, name: e.target.value }))} placeholder="e.g. Table 7" required /></div>
+              <div className="form-group"><label htmlFor="new-table-capacity">Capacity</label><input id="new-table-capacity" type="number" value={newTable.capacity} min={1} max={20} onChange={e => setNewTable(n => ({ ...n, capacity: e.target.value }))} required /></div>
+              <div className="form-group"><label htmlFor="new-table-location">Location</label><select id="new-table-location" value={newTable.location} onChange={e => setNewTable(n => ({ ...n, location: e.target.value }))}><option>indoor</option><option>outdoor</option><option>bar</option></select></div>
+              <div className="form-group"><label htmlFor="new-table-type">Type</label><select id="new-table-type" value={newTable.type} onChange={e => setNewTable(n => ({ ...n, type: e.target.value }))}><option>standard</option><option>booth</option><option>accessible</option><option>private</option></select></div>
               <button type="submit" className="btn">Add</button>
             </div>
           </form>
@@ -197,6 +229,48 @@ export default function AdminPage() {
                 ))}
               </tbody>
             </table>
+          )}
+        </div>
+      )}
+      {tab === 'staff' && (
+        <div className="card">
+          <h2>Staff Accounts</h2>
+          <form onSubmit={handleCreateStaff}>
+            <div className="form-row">
+              <div className="form-group"><label htmlFor="staff-name">Name</label><input id="staff-name" value={newStaff.name} onChange={e => setNewStaff(s => ({ ...s, name: e.target.value }))} required /></div>
+              <div className="form-group"><label htmlFor="staff-email">Email</label><input id="staff-email" type="email" value={newStaff.email} onChange={e => setNewStaff(s => ({ ...s, email: e.target.value }))} required /></div>
+              <div className="form-group"><label htmlFor="staff-phone">Phone</label><input id="staff-phone" value={newStaff.phone} onChange={e => setNewStaff(s => ({ ...s, phone: e.target.value }))} /></div>
+              <div className="form-group"><label htmlFor="staff-password">Temporary password</label><input id="staff-password" type="password" minLength={8} value={newStaff.password} onChange={e => setNewStaff(s => ({ ...s, password: e.target.value }))} required /></div>
+              <div className="form-group"><label htmlFor="staff-role">Role</label><select id="staff-role" value={newStaff.role} onChange={e => setNewStaff(s => ({ ...s, role: e.target.value }))}><option value="host">Host / Receptionist</option><option value="manager">Manager</option></select></div>
+              <button className="btn" type="submit">Create staff account</button>
+            </div>
+          </form>
+          <table className="table">
+            <thead><tr><th>Name</th><th>Email</th><th>Phone</th><th>Role</th><th>Joined</th><th>Action</th></tr></thead>
+            <tbody>{staff.map(member => <tr key={member.id}>
+              <td>{member.name}</td><td>{member.email}</td><td>{member.phone || '—'}</td>
+              <td>{member.role}</td><td>{new Date(member.createdAt).toLocaleDateString()}</td>
+              <td><button className="btn btn-sm btn-danger" onClick={() => handleDeleteUser(member.id)}>Delete</button></td>
+            </tr>)}</tbody>
+          </table>
+        </div>
+      )}
+      {tab === 'reports' && (
+        <div className="card">
+          <h2>Reservation Analytics</h2>
+          <div className="form-row">
+            <div className="form-group"><label htmlFor="report-start">From</label><input id="report-start" type="date" value={reportStart} onChange={e => setReportStart(e.target.value)} /></div>
+            <div className="form-group"><label htmlFor="report-end">To</label><input id="report-end" type="date" value={reportEnd} onChange={e => setReportEnd(e.target.value)} /></div>
+            <button className="btn" onClick={loadReport}>Run report</button>
+            <a className="btn btn-secondary" href={`/api/admin/reports/reservations.csv?start=${encodeURIComponent(reportStart)}&end=${encodeURIComponent(reportEnd)}`}>Export CSV</a>
+          </div>
+          {report && (
+            <section aria-live="polite">
+              <p>{report.startDate} through {report.endDate} · {report.totalReservations} reservations</p>
+              <p>Table utilization: {report.tableUtilizationPercent}% · Cancellations: {report.cancellationPercent}% · No-shows: {report.noShowPercent}%</p>
+              <h3>Status totals</h3>
+              <ul>{Object.entries(report.statusCounts).map(([status, count]) => <li key={status}>{status}: {count}</li>)}</ul>
+            </section>
           )}
         </div>
       )}

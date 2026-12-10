@@ -8,6 +8,8 @@ import org.springframework.security.config.annotation.authentication.configurati
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
 import org.springframework.security.core.userdetails.UserDetailsService;
+import org.springframework.security.authentication.AnonymousAuthenticationToken;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.web.SecurityFilterChain;
@@ -45,13 +47,20 @@ public class SecurityConfig {
                         .csrfTokenRepository(CookieCsrfTokenRepository.withHttpOnlyFalse())
                         .csrfTokenRequestHandler(new CsrfTokenRequestAttributeHandler()))
                 .authorizeHttpRequests(authorize -> authorize
-                        .requestMatchers(HttpMethod.GET, "/api/data", "/api/datetime", "/api/auth/csrf").permitAll()
+                        .requestMatchers(HttpMethod.GET, "/api/data", "/api/datetime", "/api/availability", "/api/auth/csrf").permitAll()
+                        .requestMatchers(HttpMethod.GET, "/api/restaurants/*/reviews").permitAll()
                         .requestMatchers(HttpMethod.POST, "/api/auth/login", "/api/auth/register").permitAll()
                         .requestMatchers("/api/auth/logout").authenticated()
                         .requestMatchers("/api/admin/**").hasRole("ADMIN")
+                        .requestMatchers("/api/staff/**").hasAnyRole("ADMIN", "MANAGER", "HOST")
                         .requestMatchers("/api/account/**").hasRole("USER")
+                        .requestMatchers(HttpMethod.POST, "/api/waitlist").permitAll()
+                        .requestMatchers(HttpMethod.GET, "/api/waitlist/*").permitAll()
                         .requestMatchers(HttpMethod.POST, "/api/reservations").permitAll()
+                        .requestMatchers(HttpMethod.POST, "/api/reservations/hold").permitAll()
+                        .requestMatchers(HttpMethod.DELETE, "/api/reservations/hold/*").permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/reservations/*").permitAll()
+                        .requestMatchers(HttpMethod.PUT, "/api/reservations/*", "/api/reservations/*/cancel").permitAll()
                         .requestMatchers("/api/reservations/**").authenticated()
                         .anyRequest().denyAll())
                 .exceptionHandling(errors -> errors
@@ -61,9 +70,13 @@ public class SecurityConfig {
                             response.getWriter().write("{\"error\":\"Authentication required\"}");
                         })
                         .accessDeniedHandler((request, response, exception) -> {
-                            response.setStatus(HttpStatus.FORBIDDEN.value());
+                            boolean anonymous = SecurityContextHolder.getContext().getAuthentication()
+                                    instanceof AnonymousAuthenticationToken;
+                            response.setStatus(anonymous ? HttpStatus.UNAUTHORIZED.value() : HttpStatus.FORBIDDEN.value());
                             response.setContentType("application/json");
-                            response.getWriter().write("{\"error\":\"You are not allowed to perform this action\"}");
+                            response.getWriter().write(anonymous
+                                    ? "{\"error\":\"Authentication required\"}"
+                                    : "{\"error\":\"You are not allowed to perform this action\"}");
                         }))
                 .formLogin(AbstractHttpConfigurer::disable)
                 .httpBasic(AbstractHttpConfigurer::disable)

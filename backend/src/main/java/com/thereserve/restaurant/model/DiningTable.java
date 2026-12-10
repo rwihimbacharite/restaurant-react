@@ -23,6 +23,15 @@ public class DiningTable {
     @Column(nullable = false)
     private boolean occupied;
 
+    @Column(nullable = false, length = 40, columnDefinition = "varchar(40) default 'indoor'")
+    private String location = "indoor";
+
+    @Column(nullable = false, length = 40, columnDefinition = "varchar(40) default 'standard'")
+    private String type = "standard";
+
+    @Column(nullable = false, length = 20, columnDefinition = "varchar(20) default 'available'")
+    private String operationalStatus = "available";
+
     protected DiningTable() {
     }
 
@@ -59,4 +68,11 @@ public class DiningTable {
     public void setOccupied(boolean occupied) {
         this.occupied = occupied;
     }
+
+    public String getLocation() { return location; }
+    public void setLocation(String location) { this.location = location; }
+    public String getType() { return type; }
+    public void setType(String type) { this.type = type; }
+    public String getOperationalStatus() { return operationalStatus; }
+    public void setOperationalStatus(String operationalStatus) { this.operationalStatus = operationalStatus; }
 }
