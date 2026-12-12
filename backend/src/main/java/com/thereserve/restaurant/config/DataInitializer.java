@@ -13,6 +13,7 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Locale;
 import java.nio.charset.StandardCharsets;
+import java.util.Map;
 
 @Component
 public class DataInitializer implements CommandLineRunner {
@@ -44,15 +45,27 @@ public class DataInitializer implements CommandLineRunner {
         if (adminPassword.getBytes(StandardCharsets.UTF_8).length > 72) {
             throw new IllegalStateException("APP_ADMIN_PASSWORD must be at most 72 UTF-8 bytes for BCrypt.");
         }
-        if (tableRepository.count() == 0) {
-            tableRepository.saveAll(List.of(
-                    new DiningTable("Table 1", 2),
-                    new DiningTable("Table 2", 4),
-                    new DiningTable("Table 3", 4),
-                    new DiningTable("Table 4", 6),
-                    new DiningTable("Table 5", 8)
-            ));
-        }
+        Map<String, String> restaurants = Map.of(
+                "the-reserve", "The Reserve",
+                "ember-oak", "Ember & Oak",
+                "saffron-garden", "Saffron Garden",
+                "la-maison", "La Maison",
+                "sakura-table", "Sakura Table",
+                "coastal-catch", "Coastal Catch"
+        );
+        restaurants.forEach((restaurantId, restaurantName) -> {
+            if (tableRepository.findByRestaurantIdOrderByIdAsc(restaurantId).isEmpty()) {
+                List<DiningTable> tables = List.of(
+                        new DiningTable(tableName(restaurantId, restaurantName, 1), 2),
+                        new DiningTable(tableName(restaurantId, restaurantName, 2), 4),
+                        new DiningTable(tableName(restaurantId, restaurantName, 3), 4),
+                        new DiningTable(tableName(restaurantId, restaurantName, 4), 6),
+                        new DiningTable(tableName(restaurantId, restaurantName, 5), 8)
+                );
+                tables.forEach(table -> table.setRestaurantId(restaurantId));
+                tableRepository.saveAll(tables);
+            }
+        });
         AppUser admin = userRepository.findByEmailIgnoreCase(adminEmail).orElseGet(() ->
                 new AppUser(
                         "Administrator",
@@ -67,5 +80,11 @@ public class DataInitializer implements CommandLineRunner {
         }
         admin.setPasswordHash(passwordEncoder.encode(adminPassword));
         userRepository.save(admin);
+    }
+
+    private String tableName(String restaurantId, String restaurantName, int number) {
+        return restaurantId.equals("the-reserve")
+                ? "Table " + number
+                : restaurantName + " - Table " + number;
     }
 }

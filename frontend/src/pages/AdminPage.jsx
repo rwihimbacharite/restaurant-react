@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react'
-import { getAdminData, getAdminStaff, getAdminReport, createStaff, updateStatus, addTable, editTable, deleteUser } from '../api'
+import { getAdminData, getAdminStaff, getAdminReport, createStaff, assignStaffRestaurant, updateStatus, addTable, editTable, deleteUser } from '../api'
+import { RESTAURANT_INFO } from './MenuPage'
 
 const STATUS_CLASS = { pending: 'badge-warning', approved: 'badge-success', arrived: 'badge-info', seated: 'badge-info', cancelled: 'badge-danger', rejected: 'badge-danger', no_show: 'badge-danger', completed: 'badge-secondary' }
 
@@ -12,8 +13,10 @@ export default function AdminPage() {
   const [tab, setTab] = useState('reservations')
   const [dateFilter, setDateFilter] = useState(new Date().toISOString().split('T')[0])
   const [statusFilter, setStatusFilter] = useState('')
-  const [newTable, setNewTable] = useState({ name: '', capacity: '', location: 'indoor', type: 'standard' })
-  const [newStaff, setNewStaff] = useState({ name: '', email: '', phone: '', password: '', role: 'host' })
+  const [newTable, setNewTable] = useState({ name: '', capacity: '', location: 'indoor', type: 'standard', restaurantId: 'the-reserve' })
+  const [tableRestaurantFilter, setTableRestaurantFilter] = useState('the-reserve')
+  const [newStaff, setNewStaff] = useState({ name: '', email: '', phone: '', password: '', role: 'host', restaurantId: 'the-reserve' })
+  const [staffAssignments, setStaffAssignments] = useState({})
   const [tableEdits, setTableEdits] = useState({})
   const [error, setError] = useState('')
 
@@ -46,7 +49,7 @@ export default function AdminPage() {
   async function handleAddTable(e) {
     e.preventDefault()
     setError('')
-    try { await addTable(newTable); setNewTable({ name: '', capacity: '', location: 'indoor', type: 'standard' }); await reload() }
+    try { await addTable(newTable); setNewTable({ name: '', capacity: '', location: 'indoor', type: 'standard', restaurantId: tableRestaurantFilter }); await reload() }
     catch (err) { setError(err.message) }
   }
 
@@ -69,8 +72,16 @@ export default function AdminPage() {
     e.preventDefault()
     setError('')
     try {
-      await createStaff(newStaff)
-      setNewStaff({ name: '', email: '', phone: '', password: '', role: 'host' })
+      await createStaff({ ...newStaff, restaurantId: newStaff.role === 'manager' ? newStaff.restaurantId : null })
+      setNewStaff({ name: '', email: '', phone: '', password: '', role: 'host', restaurantId: 'the-reserve' })
+      await reload()
+    } catch (err) { setError(err.message) }
+  }
+
+  async function handleAssignRestaurant(member) {
+    setError('')
+    try {
+      await assignStaffRestaurant(member.id, staffAssignments[member.id] || member.restaurantId || 'the-reserve')
       await reload()
     } catch (err) { setError(err.message) }
   }
@@ -178,11 +189,19 @@ export default function AdminPage() {
 
       {tab === 'tables' && (
         <div className="card">
-          <h2>Tables</h2>
+          <div className="form-row">
+            <h2>Tables</h2>
+            <div className="form-group">
+              <label htmlFor="table-restaurant-filter">Restaurant inventory</label>
+              <select id="table-restaurant-filter" value={tableRestaurantFilter} onChange={e => setTableRestaurantFilter(e.target.value)}>
+                {Object.entries(RESTAURANT_INFO).map(([id, restaurant]) => <option key={id} value={id}>{restaurant.name}</option>)}
+              </select>
+            </div>
+          </div>
           <table className="table">
             <thead><tr><th>Name</th><th>Capacity</th><th>Location</th><th>Type</th><th>Status</th><th>Actions</th></tr></thead>
             <tbody>
-              {appData.tables.map(t => {
+              {appData.tables.filter(table => table.restaurantId === tableRestaurantFilter).map(t => {
                 const edit = tableEdits[t.id] || { name: t.name, capacity: t.capacity, location: t.location || 'indoor', type: t.type || 'standard' }
                 return (
                   <tr key={t.id}>
@@ -203,6 +222,7 @@ export default function AdminPage() {
             <div className="form-row">
               <div className="form-group"><label htmlFor="new-table-name">Name</label><input id="new-table-name" value={newTable.name} onChange={e => setNewTable(n => ({ ...n, name: e.target.value }))} placeholder="e.g. Table 7" required /></div>
               <div className="form-group"><label htmlFor="new-table-capacity">Capacity</label><input id="new-table-capacity" type="number" value={newTable.capacity} min={1} max={20} onChange={e => setNewTable(n => ({ ...n, capacity: e.target.value }))} required /></div>
+              <div className="form-group"><label htmlFor="new-table-restaurant">Restaurant</label><select id="new-table-restaurant" value={newTable.restaurantId} onChange={e => setNewTable(n => ({ ...n, restaurantId: e.target.value }))}>{Object.entries(RESTAURANT_INFO).map(([id, restaurant]) => <option key={id} value={id}>{restaurant.name}</option>)}</select></div>
               <div className="form-group"><label htmlFor="new-table-location">Location</label><select id="new-table-location" value={newTable.location} onChange={e => setNewTable(n => ({ ...n, location: e.target.value }))}><option>indoor</option><option>outdoor</option><option>bar</option></select></div>
               <div className="form-group"><label htmlFor="new-table-type">Type</label><select id="new-table-type" value={newTable.type} onChange={e => setNewTable(n => ({ ...n, type: e.target.value }))}><option>standard</option><option>booth</option><option>accessible</option><option>private</option></select></div>
               <button type="submit" className="btn">Add</button>
@@ -242,14 +262,27 @@ export default function AdminPage() {
               <div className="form-group"><label htmlFor="staff-phone">Phone</label><input id="staff-phone" value={newStaff.phone} onChange={e => setNewStaff(s => ({ ...s, phone: e.target.value }))} /></div>
               <div className="form-group"><label htmlFor="staff-password">Temporary password</label><input id="staff-password" type="password" minLength={8} value={newStaff.password} onChange={e => setNewStaff(s => ({ ...s, password: e.target.value }))} required /></div>
               <div className="form-group"><label htmlFor="staff-role">Role</label><select id="staff-role" value={newStaff.role} onChange={e => setNewStaff(s => ({ ...s, role: e.target.value }))}><option value="host">Host / Receptionist</option><option value="manager">Manager</option></select></div>
+              {newStaff.role === 'manager' && <div className="form-group"><label htmlFor="staff-restaurant">Assigned restaurant</label><select id="staff-restaurant" value={newStaff.restaurantId} onChange={e => setNewStaff(s => ({ ...s, restaurantId: e.target.value }))} required>{Object.entries(RESTAURANT_INFO).map(([id, restaurant]) => <option key={id} value={id}>{restaurant.name}</option>)}</select></div>}
               <button className="btn" type="submit">Create staff account</button>
             </div>
           </form>
           <table className="table">
-            <thead><tr><th>Name</th><th>Email</th><th>Phone</th><th>Role</th><th>Joined</th><th>Action</th></tr></thead>
+            <thead><tr><th>Name</th><th>Email</th><th>Phone</th><th>Role</th><th>Restaurant</th><th>Joined</th><th>Actions</th></tr></thead>
             <tbody>{staff.map(member => <tr key={member.id}>
               <td>{member.name}</td><td>{member.email}</td><td>{member.phone || '—'}</td>
-              <td>{member.role}</td><td>{new Date(member.createdAt).toLocaleDateString()}</td>
+              <td>{member.role}</td>
+              <td>{member.role === 'manager'
+                ? <div className="staff-assignment">
+                    <select aria-label={`Restaurant assignment for ${member.name}`}
+                      value={staffAssignments[member.id] ?? member.restaurantId ?? 'the-reserve'}
+                      onChange={e => setStaffAssignments(current => ({ ...current, [member.id]: e.target.value }))}>
+                      {Object.entries(RESTAURANT_INFO).map(([id, restaurant]) => <option key={id} value={id}>{restaurant.name}</option>)}
+                    </select>
+                    <button className="btn btn-sm" onClick={() => handleAssignRestaurant(member)}>Save</button>
+                  </div>
+                : 'All restaurants'}
+              </td>
+              <td>{new Date(member.createdAt).toLocaleDateString()}</td>
               <td><button className="btn btn-sm btn-danger" onClick={() => handleDeleteUser(member.id)}>Delete</button></td>
             </tr>)}</tbody>
           </table>

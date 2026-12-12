@@ -5,6 +5,7 @@ public record ReservationAvailabilityResponse(
         String time,
         String restaurantId,
         Long tableId,
-        String status
+        String status,
+        int durationMinutes
 ) {
 }

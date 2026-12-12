@@ -26,6 +26,7 @@ export default function Navbar() {
           <>
             <span className="nav-link" style={{ color: '#f0a500' }}>Hi, {user.name}</span>
             {user.role === 'admin' && <Link to="/admin" className={active('/admin')}>Admin</Link>}
+            {['host', 'manager'].includes(user.role) && <Link to="/staff" className={active('/staff')}>Staff Dashboard</Link>}
             {user.role === 'user' && <Link to="/account" className={active('/account')}>My Account</Link>}
             <button className="btn btn-sm" onClick={handleSignOut}>Logout</button>
           </>

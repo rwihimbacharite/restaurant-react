@@ -52,11 +52,25 @@ async function safeFetch(url, options) {
 }
 
 export const getData = () => safeFetch(`${BASE}/data`)
+export const getAvailabilitySlots = (restaurantId, date, partySize, seatingPreference = 'any') =>
+  safeFetch(`${BASE}/availability/slots?restaurantId=${encodeURIComponent(restaurantId)}&date=${encodeURIComponent(date)}&partySize=${encodeURIComponent(partySize)}&seatingPreference=${encodeURIComponent(seatingPreference)}`)
 
 export const getAdminData = () => safeFetch(`${BASE}/admin/data`)
 export const getAdminStaff = () => safeFetch(`${BASE}/admin/staff`)
 export const getAdminReport = (start, end) =>
   safeFetch(`${BASE}/admin/reports/reservations?start=${encodeURIComponent(start)}&end=${encodeURIComponent(end)}`)
+
+export const getStaffData = () => safeFetch(`${BASE}/staff/data`)
+export const getStaffReport = (start, end) =>
+  safeFetch(`${BASE}/staff/reports/reservations?start=${encodeURIComponent(start)}&end=${encodeURIComponent(end)}`)
+export const createStaffReservation = body =>
+  safeFetch(`${BASE}/staff/reservations`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
+export const updateStaffReservationStatus = (id, status) =>
+  safeFetch(`${BASE}/staff/reservations/${id}/status`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ status }) })
+export const updateStaffTableStatus = (id, status) =>
+  safeFetch(`${BASE}/staff/tables/${id}/status`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ status }) })
+export const assignStaffRestaurant = (id, restaurantId) =>
+  safeFetch(`${BASE}/admin/staff/${id}/restaurant`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ restaurantId }) })
 
 export const createStaff = body =>
   safeFetch(`${BASE}/admin/staff`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
@@ -69,9 +83,6 @@ export const createReservationHold = (body) =>
 
 export const releaseReservationHold = token =>
   safeFetch(`${BASE}/reservations/hold/${encodeURIComponent(token)}`, { method: 'DELETE' })
-
-export const joinWaitlist = body =>
-  safeFetch(`${BASE}/waitlist`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
 
 export const createReview = body =>
   safeFetch(`${BASE}/account/reviews`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
@@ -104,33 +115,6 @@ export const editTable = (id, body) =>
 
 export const deleteUser = (id) =>
   safeFetch(`${BASE}/admin/users/${id}`, { method: 'DELETE' })
-
-export function generateSlots(data, date, party, restaurantId = 'the-reserve') {
-  const { openTime, closeTime, slotInterval } = data.restaurant
-  const diningDuration = data.restaurant.diningDurationMinutes || 120
-  const timeZone = data.restaurant.timeZone || 'Africa/Kigali'
-  const toMins = t => { const [h, m] = t.split(':').map(Number); return h * 60 + m }
-  const earliest = dateTimeInZone(new Date(Date.now() + 60 * 60 * 1000), timeZone)
-  const latestDate = dateTimeInZone(new Date(Date.now() + 60 * 24 * 60 * 60 * 1000), timeZone).slice(0, 10)
-  const openMins = toMins(openTime), closeMins = toMins(closeTime)
-  const slots = []
-  for (let m = openMins; m <= closeMins - diningDuration; m += slotInterval) {
-    const time = `${String(Math.floor(m / 60)).padStart(2,'0')}:${String(m % 60).padStart(2,'0')}`
-    const slotEnd = m + diningDuration
-    const withinBookingWindow = `${date}T${time}` >= earliest && date <= latestDate
-    const available = withinBookingWindow && data.tables.some(t => {
-      if (t.capacity < party) return false
-      return !data.reservations.some(r => {
-        if (r.tableId !== t.id || r.date !== date || (r.restaurantId || 'the-reserve') !== restaurantId) return false
-        if (!['pending', 'approved', 'seated'].includes(r.status)) return false
-        const rStart = toMins(r.time)
-        return m < rStart + diningDuration && slotEnd > rStart
-      })
-    })
-    slots.push({ time, available })
-  }
-  return slots
-}
 
 export const getDateTime = () => safeFetch(`${BASE}/datetime`)
 

@@ -57,4 +57,11 @@ test('customer updates profile, favorites, and verifies reservation history', as
   const screenshotPath = path.resolve(process.cwd(), '../screenshots/account-history-core-mvp.png')
   fs.mkdirSync(path.dirname(screenshotPath), { recursive: true })
   await page.screenshot({ path: screenshotPath, fullPage: true })
+
+  await page.getByRole('button', { name: 'Logout' }).click()
+  await page.goto('/login')
+  await page.getByLabel('Email Address').fill(email)
+  await page.getByLabel('Password').fill('secure-pass-123')
+  await page.getByRole('button', { name: 'Sign In' }).click()
+  await expect(page).toHaveURL('/')
 })

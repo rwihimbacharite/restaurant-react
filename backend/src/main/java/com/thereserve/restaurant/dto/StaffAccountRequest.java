@@ -9,5 +9,6 @@ public record StaffAccountRequest(
         @NotBlank @Email @Size(max = 120) String email,
         @Size(max = 40) String phone,
         @NotBlank @Size(min = 8, max = 72) String password,
-        @NotBlank String role
+        @NotBlank String role,
+        @Size(max = 50) String restaurantId
 ) { }

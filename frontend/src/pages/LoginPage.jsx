@@ -18,7 +18,12 @@ export default function LoginPage() {
     try {
       const user = await login({ email: form.email.trim().toLowerCase(), password: form.password })
       signIn(user, form.password)
-      navigate(user.role === 'admin' ? '/admin' : '/reserve')
+      const destination = user.role === 'admin'
+        ? '/admin'
+        : ['host', 'manager'].includes(user.role)
+          ? '/staff'
+          : '/'
+      navigate(destination, { replace: true })
     } catch (err) {
       setError(err.message)
     } finally {

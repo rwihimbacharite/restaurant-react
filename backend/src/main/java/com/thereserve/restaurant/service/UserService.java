@@ -23,6 +23,8 @@ import java.util.Locale;
 
 @Service
 public class UserService {
+    private static final Set<String> RESTAURANT_IDS = Set.of(
+            "the-reserve", "ember-oak", "saffron-garden", "la-maison", "sakura-table", "coastal-catch");
     private final AppUserRepository userRepository;
     private final ReservationRepository reservationRepository;
     private final PasswordEncoder passwordEncoder;
@@ -81,6 +83,14 @@ public class UserService {
         if (!Set.of("host", "manager").contains(role)) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "Staff role must be host or manager");
         }
+        String restaurantId = request.restaurantId() == null || request.restaurantId().isBlank()
+                ? null : request.restaurantId().trim();
+        if (role.equals("manager") && !RESTAURANT_IDS.contains(restaurantId)) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "Assign each manager to a valid restaurant");
+        }
+        if (role.equals("host") && restaurantId != null) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "Restaurant assignments are for managers only");
+        }
         String email = request.email().trim().toLowerCase(Locale.ROOT);
         if (userRepository.existsByEmailIgnoreCase(email)) {
             throw new ApiException(HttpStatus.CONFLICT, "Email already registered");
@@ -91,7 +101,35 @@ public class UserService {
         AppUser staff = new AppUser(request.name().trim(), email,
                 request.phone() == null ? "" : request.phone().trim(),
                 passwordEncoder.encode(request.password()), role, Instant.now());
+        staff.setRestaurantId(restaurantId);
         return toResponse(userRepository.save(staff));
+    }
+
+    @Transactional(readOnly = true)
+    public String getManagerRestaurantId(String email) {
+        AppUser manager = requireUser(email);
+        if (!manager.getRole().equals("manager")) {
+            return null;
+        }
+        if (!RESTAURANT_IDS.contains(manager.getRestaurantId())) {
+            throw new ApiException(HttpStatus.CONFLICT, "This manager account must be assigned to a restaurant");
+        }
+        return manager.getRestaurantId();
+    }
+
+    @Transactional
+    public UserResponse assignManagerRestaurant(long id, String restaurantId) {
+        AppUser manager = userRepository.findById(id)
+                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Staff account not found"));
+        if (!manager.getRole().equals("manager")) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "Only manager accounts can be assigned to a restaurant");
+        }
+        String normalizedRestaurantId = restaurantId == null ? "" : restaurantId.trim();
+        if (!RESTAURANT_IDS.contains(normalizedRestaurantId)) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "Choose a valid restaurant");
+        }
+        manager.setRestaurantId(normalizedRestaurantId);
+        return toResponse(manager);
     }
 
     @Transactional(readOnly = true)
@@ -180,6 +218,7 @@ public class UserService {
     }
 
     private UserResponse toResponse(AppUser user) {
-        return new UserResponse(user.getId(), user.getName(), user.getEmail(), user.getPhone(), user.getRole(), user.getCreatedAt());
+        return new UserResponse(user.getId(), user.getName(), user.getEmail(), user.getPhone(),
+                user.getRole(), user.getCreatedAt(), user.getRestaurantId());
     }
 }

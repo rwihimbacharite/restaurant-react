@@ -18,6 +18,7 @@ import java.time.LocalDate;
 import java.time.ZoneId;
 
 import static org.hamcrest.Matchers.is;
+import static org.hamcrest.Matchers.contains;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -55,20 +56,17 @@ class ReservationApiIntegrationTest {
     private com.thereserve.restaurant.repository.ReservationHoldRepository holdRepository;
 
     @Autowired
-    private com.thereserve.restaurant.repository.WaitlistEntryRepository waitlistRepository;
-
-    @Autowired
     private com.thereserve.restaurant.repository.RestaurantReviewRepository reviewRepository;
 
     @BeforeEach
     void clearMutableData() {
         holdRepository.deleteAll();
         reviewRepository.deleteAll();
-        waitlistRepository.deleteAll();
         reservationRepository.deleteAll();
         tableRepository.findAll().forEach(table -> {
-            if (table.getName().matches("Table [1-5]")) {
+            if (table.getName().matches("Table [1-5]|.* - Table [1-5]")) {
                 table.setOccupied(false);
+                table.setOperationalStatus("available");
                 tableRepository.save(table);
             } else {
                 tableRepository.delete(table);
@@ -256,7 +254,7 @@ class ReservationApiIntegrationTest {
         mockMvc.perform(get("/api/data"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.restaurant.openTime", is("11:00")))
-                .andExpect(jsonPath("$.tables.length()", is(5)))
+                .andExpect(jsonPath("$.tables.length()", is(30)))
                 .andExpect(jsonPath("$.reservations").isArray())
                 .andExpect(jsonPath("$.users").doesNotExist());
 
@@ -282,6 +280,10 @@ class ReservationApiIntegrationTest {
                 .andExpect(jsonPath("$.tableName").isNotEmpty())
                 .andReturn().getResponse().getContentAsString();
         String token = objectMapper.readTree(holdJson).get("token").asText();
+        mockMvc.perform(get("/api/data"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.reservations[0].status", is("held")))
+                .andExpect(jsonPath("$.reservations[0].durationMinutes", is(90)));
 
         mockMvc.perform(post("/api/reservations")
                         .with(csrf())
@@ -314,38 +316,38 @@ class ReservationApiIntegrationTest {
     }
 
     @Test
-    void waitlistOfferAndReviewArePersistedWithAccessControls() throws Exception {
+    void availabilitySlotsAndReviewsAreOperational() throws Exception {
         LocalDate date = LocalDate.now(ZoneId.of("Africa/Kigali")).plusDays(7);
-        String waitlistJson = mockMvc.perform(post("/api/waitlist")
-                        .with(csrf())
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content("""
-                                {"name":"Waitlist Guest","contact":"waitlist@example.com","restaurantId":"the-reserve",
-                                 "date":"%s","time":"19:00","partySize":3}
-                                """.formatted(date)))
-                .andExpect(status().isCreated())
-                .andExpect(jsonPath("$.status", is("queued")))
-                .andReturn().getResponse().getContentAsString();
-        var waitlist = objectMapper.readTree(waitlistJson);
-        String waitlistId = waitlist.get("id").asText();
-        String waitlistCode = waitlist.get("confirmationCode").asText();
-
-        mockMvc.perform(get("/api/waitlist/{id}", waitlistId)
-                        .header("X-Confirmation-Code", "invalid"))
-                .andExpect(status().isUnauthorized());
-        mockMvc.perform(get("/api/waitlist/{id}", waitlistId)
-                        .header("X-Confirmation-Code", waitlistCode))
+        mockMvc.perform(get("/api/availability/slots")
+                        .param("restaurantId", "the-reserve")
+                        .param("date", date.toString())
+                        .param("partySize", "3"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.contact", is("waitlist@example.com")));
-
-        MockHttpSession adminSession = login("admin@thereserve.test", "admin-test-password");
-        mockMvc.perform(put("/api/admin/waitlist/{id}/status", waitlistId)
-                        .session(adminSession)
-                        .with(csrf(adminSession))
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"status\":\"offered\"}"))
+                .andExpect(jsonPath("$[?(@.time == '19:00')].available", contains(true)));
+        mockMvc.perform(get("/api/availability/slots")
+                        .param("restaurantId", "the-reserve")
+                        .param("date", date.toString())
+                        .param("partySize", "20"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.offerExpiresAt").isNotEmpty());
+                .andExpect(jsonPath("$[?(@.time == '19:00')].available", contains(false)));
+
+        for (int i = 0; i < 4; i++) {
+            mockMvc.perform(post("/api/reservations")
+                            .with(csrf())
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("""
+                                    {"name":"Booked Guest %d","contact":"booked-%d@example.com","partySize":3,
+                                     "date":"%s","time":"19:00","restaurantId":"the-reserve"}
+                                    """.formatted(i, i, date)))
+                    .andExpect(status().isCreated());
+        }
+
+        mockMvc.perform(get("/api/availability/slots")
+                        .param("restaurantId", "the-reserve")
+                        .param("date", date.toString())
+                        .param("partySize", "3"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[?(@.time == '19:00')].available", contains(false)));
 
         MockHttpSession customerSession = registerAndLogin();
         mockMvc.perform(post("/api/account/reviews")
@@ -378,7 +380,7 @@ class ReservationApiIntegrationTest {
 
         MockHttpSession hostSession = login("host@example.com", "secure-pass");
         LocalDate date = LocalDate.now(ZoneId.of("Africa/Kigali")).plusDays(9);
-        mockMvc.perform(post("/api/staff/reservations")
+        String phoneBookingJson = mockMvc.perform(post("/api/staff/reservations")
                         .session(hostSession)
                         .with(csrf(hostSession))
                         .contentType(MediaType.APPLICATION_JSON)
@@ -387,9 +389,97 @@ class ReservationApiIntegrationTest {
                                  "time":"12:00","restaurantId":"the-reserve"}
                                 """.formatted(date)))
                 .andExpect(status().isCreated())
-                .andExpect(jsonPath("$.bookingSource", is("phone")));
+                .andExpect(jsonPath("$.bookingSource", is("phone")))
+                .andReturn().getResponse().getContentAsString();
+        String phoneReservationId = objectMapper.readTree(phoneBookingJson).get("id").asText();
         mockMvc.perform(get("/api/admin/data").session(hostSession))
                 .andExpect(status().isForbidden());
+        mockMvc.perform(get("/api/staff/data").session(hostSession))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.reservations[0].bookingSource", is("phone")))
+                .andExpect(jsonPath("$.reservations[0].confirmationCode").doesNotExist());
+        mockMvc.perform(get("/api/staff/reports/reservations")
+                        .param("start", date.toString())
+                        .param("end", date.toString())
+                        .session(hostSession))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(put("/api/staff/tables/1/status")
+                        .session(hostSession)
+                        .with(csrf(hostSession))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"status\":\"cleaning\"}"))
+                .andExpect(status().isForbidden());
+
+        mockMvc.perform(post("/api/admin/staff")
+                        .session(adminSession)
+                        .with(csrf(adminSession))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"name":"Floor Manager","email":"manager@example.com","phone":"+250700000001",
+                                 "password":"secure-pass","role":"manager","restaurantId":"ember-oak"}
+                                """))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.role", is("manager")))
+                .andExpect(jsonPath("$.restaurantId", is("ember-oak")));
+        MockHttpSession managerSession = login("manager@example.com", "secure-pass");
+        mockMvc.perform(get("/api/staff/data").session(managerSession))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.restaurantId", is("ember-oak")))
+                .andExpect(jsonPath("$.tables.length()", is(5)))
+                .andExpect(jsonPath("$.reservations.length()", is(0)));
+        mockMvc.perform(get("/api/staff/reports/reservations")
+                        .param("start", date.toString())
+                        .param("end", date.toString())
+                        .session(managerSession))
+                .andExpect(status().isOk())
+                        .andExpect(jsonPath("$.totalReservations", is(0)));
+        mockMvc.perform(post("/api/staff/reservations")
+                                .session(managerSession)
+                                .with(csrf(managerSession))
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content("""
+                                        {"name":"Wrong Branch","contact":"wrong@example.com","partySize":2,"date":"%s",
+                                         "time":"12:00","restaurantId":"the-reserve"}
+                                        """.formatted(date)))
+                        .andExpect(status().isForbidden());
+        mockMvc.perform(post("/api/staff/reservations")
+                                .session(managerSession)
+                                .with(csrf(managerSession))
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content("""
+                                        {"name":"Walk-in Guest","contact":"walkin@example.com","partySize":2,"date":"%s",
+                                         "time":"12:00","restaurantId":"ember-oak"}
+                                        """.formatted(date)))
+                        .andExpect(status().isCreated())
+                        .andExpect(jsonPath("$.restaurantId", is("ember-oak")))
+                        .andExpect(jsonPath("$.bookingSource", is("walk_in")));
+        mockMvc.perform(get("/api/staff/reports/reservations")
+                                .param("start", date.toString())
+                                .param("end", date.toString())
+                                .session(managerSession))
+                        .andExpect(status().isOk())
+                        .andExpect(jsonPath("$.totalReservations", is(1)));
+        long managerTableId = tableRepository.findByRestaurantIdOrderByIdAsc("ember-oak").get(0).getId();
+        long otherRestaurantTableId = tableRepository.findByRestaurantIdOrderByIdAsc("the-reserve").get(0).getId();
+        mockMvc.perform(put("/api/staff/tables/{id}/status", managerTableId)
+                        .session(managerSession)
+                        .with(csrf(managerSession))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"status\":\"cleaning\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.operationalStatus", is("cleaning")));
+        mockMvc.perform(put("/api/staff/tables/{id}/status", otherRestaurantTableId)
+                        .session(managerSession)
+                        .with(csrf(managerSession))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"status\":\"cleaning\"}"))
+                .andExpect(status().isNotFound());
+        mockMvc.perform(put("/api/staff/reservations/{id}/status", phoneReservationId)
+                        .session(managerSession)
+                        .with(csrf(managerSession))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"status\":\"approved\"}"))
+                .andExpect(status().isNotFound());
 
         mockMvc.perform(post("/api/admin/closures")
                         .session(adminSession)

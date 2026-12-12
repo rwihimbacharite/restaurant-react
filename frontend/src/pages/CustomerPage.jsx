@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react'
 import { useNavigate, useParams, Link } from 'react-router-dom'
-import { getData, createReservation, createReservationHold, releaseReservationHold, joinWaitlist, generateSlots, getRestaurantDate } from '../api'
+import { getAvailabilitySlots, createReservation, createReservationHold, releaseReservationHold, getRestaurantDate } from '../api'
 import { MENUS, RESTAURANT_INFO } from './MenuPage'
 
 export default function CustomerPage() {
@@ -31,9 +31,8 @@ export default function CustomerPage() {
       return
     }
     try {
-      const data = await getData()
-      setSlots(generateSlots(data, date, party, selectedRestaurant))
-    } catch { setError('Failed to load slots.') }
+      setSlots(await getAvailabilitySlots(selectedRestaurant, date, party, seatingPreference))
+    } catch (loadError) { setError(loadError.message) }
   }
 
   async function submit(e) {
@@ -84,18 +83,6 @@ export default function CustomerPage() {
     }
     setReservationHold(null)
     setSelected(null)
-  }
-
-  async function joinFullSlot(time) {
-    const name = window.prompt('Name for the waitlist')
-    if (!name?.trim()) return
-    const contact = window.prompt('Email or phone for waitlist updates')
-    if (!contact?.trim()) return
-    setError('')
-    try {
-      const entry = await joinWaitlist({ name: name.trim(), contact: contact.trim(), restaurantId: selectedRestaurant, date, time, partySize: party })
-      window.alert(`Added to the waitlist. Keep this confirmation code: ${entry.confirmationCode}`)
-    } catch (err) { setError(err.message) }
   }
 
   function changeRestaurant(id) {
@@ -156,19 +143,17 @@ export default function CustomerPage() {
           {slots && (
             <div className="slots-grid">
               {slots.map(s => (
-                <button
-                  key={s.time}
-                  className={`slot ${s.available ? 'slot-available' : 'slot-taken'}`}
-                  disabled={!s.available}
-                  onClick={() => chooseSlot(s.time)}
-                >
-                  {s.time}<br /><small>{s.available ? 'Available' : 'Full'}</small>
-                </button>
+                <div className="slot-option" key={s.time}>
+                  <button
+                    className={`slot ${s.available ? 'slot-available' : 'slot-taken'}`}
+                    disabled={!s.available}
+                    onClick={() => chooseSlot(s.time)}
+                  >
+                    {s.time}<br /><small>{s.available ? 'Available' : 'Unavailable'}</small>
+                  </button>
+                </div>
               ))}
             </div>
-          )}
-          {slots?.some(slot => !slot.available) && (
-            <p><button className="btn btn-secondary" type="button" onClick={() => joinFullSlot(slots.find(slot => !slot.available)?.time)}>Join waitlist for a full time</button></p>
           )}
           {error && <p className="message error" style={{display:'block'}}>{error}</p>}
         </section>

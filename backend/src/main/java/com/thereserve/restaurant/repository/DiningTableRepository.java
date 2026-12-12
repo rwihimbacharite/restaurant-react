@@ -11,6 +11,7 @@ import java.util.Optional;
 
 public interface DiningTableRepository extends JpaRepository<DiningTable, Long> {
     List<DiningTable> findAllByOrderByIdAsc();
+    List<DiningTable> findByRestaurantIdOrderByIdAsc(String restaurantId);
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select diningTable from DiningTable diningTable order by diningTable.id")

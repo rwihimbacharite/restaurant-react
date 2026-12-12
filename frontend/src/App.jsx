@@ -12,6 +12,7 @@ import LoginPage from './pages/LoginPage'
 import RegisterPage from './pages/RegisterPage'
 import DateTimePage from './pages/DateTimePage'
 import AccountPage from './pages/AccountPage'
+import StaffPage from './pages/StaffPage'
 
 function AdminRoute({ children }) {
   const { user } = useAuth()
@@ -23,6 +24,13 @@ function AdminRoute({ children }) {
 function UserRoute({ children }) {
   const { user } = useAuth()
   if (!user || user.role !== 'user') return <Navigate to="/login" replace />
+  return children
+}
+
+function StaffRoute({ children }) {
+  const { user } = useAuth()
+  if (!user) return <Navigate to="/login" replace />
+  if (!['host', 'manager'].includes(user.role)) return <Navigate to="/" replace />
   return children
 }
 
@@ -39,6 +47,7 @@ export default function App() {
         <Route path="/reserve/:restaurantId" element={<CustomerPage />} />
         <Route path="/confirmation/:id" element={<ConfirmationPage />} />
         <Route path="/admin" element={<AdminRoute><AdminPage /></AdminRoute>} />
+        <Route path="/staff" element={<StaffRoute><StaffPage /></StaffRoute>} />
         <Route path="/login" element={<LoginPage />} />
         <Route path="/register" element={<RegisterPage />} />
         <Route path="/account" element={<UserRoute><AccountPage /></UserRoute>} />

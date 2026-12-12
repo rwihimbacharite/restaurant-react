@@ -17,6 +17,9 @@ public class DiningTable {
     @Column(nullable = false, unique = true, length = 80)
     private String name;
 
+    @Column(nullable = false, length = 50, columnDefinition = "varchar(50) default 'the-reserve'")
+    private String restaurantId = "the-reserve";
+
     @Column(nullable = false)
     private int capacity;
 
@@ -55,6 +58,14 @@ public class DiningTable {
 
     public int getCapacity() {
         return capacity;
+    }
+
+    public String getRestaurantId() {
+        return restaurantId;
+    }
+
+    public void setRestaurantId(String restaurantId) {
+        this.restaurantId = restaurantId;
     }
 
     public void setCapacity(int capacity) {

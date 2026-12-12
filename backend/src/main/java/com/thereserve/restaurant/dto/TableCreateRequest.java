@@ -12,6 +12,7 @@ public record TableCreateRequest(
         @NotBlank @Size(max = 80) String name,
         @NotNull @Min(1) @Max(20) Integer capacity,
         @Pattern(regexp = "indoor|outdoor|bar") String location,
-        @Pattern(regexp = "standard|booth|accessible|private") String type
+        @Pattern(regexp = "standard|booth|accessible|private") String type,
+        @Size(max = 50) String restaurantId
 ) {
 }

@@ -3,6 +3,7 @@ package com.thereserve.restaurant.service;
 import com.thereserve.restaurant.dto.AppDataResponse;
 import com.thereserve.restaurant.dto.AvailabilityResponse;
 import com.thereserve.restaurant.dto.AvailabilityDataResponse;
+import com.thereserve.restaurant.dto.AvailabilitySlotResponse;
 import com.thereserve.restaurant.dto.PreorderItemRequest;
 import com.thereserve.restaurant.dto.ReservationHoldRequest;
 import com.thereserve.restaurant.dto.ReservationHoldResponse;
@@ -10,6 +11,8 @@ import com.thereserve.restaurant.dto.ReservationAvailabilityResponse;
 import com.thereserve.restaurant.dto.ReservationCreateRequest;
 import com.thereserve.restaurant.dto.ReservationResponse;
 import com.thereserve.restaurant.dto.ReservationReportResponse;
+import com.thereserve.restaurant.dto.StaffDashboardResponse;
+import com.thereserve.restaurant.dto.StaffReservationResponse;
 import com.thereserve.restaurant.dto.RestaurantClosureRequest;
 import com.thereserve.restaurant.dto.RestaurantClosureResponse;
 import com.thereserve.restaurant.dto.ReservationUpdateRequest;
@@ -38,10 +41,13 @@ import java.security.MessageDigest;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
+import java.time.Instant;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 
@@ -131,19 +137,67 @@ public class ReservationService {
     }
 
     @Transactional(readOnly = true)
-    public AvailabilityDataResponse getAvailabilityData() {
-        return new AvailabilityDataResponse(
+    public StaffDashboardResponse getStaffDashboard(String restaurantId) {
+        List<Reservation> reservations = reservationRepository.findAllByOrderByDateAscTimeAsc().stream()
+                .filter(reservation -> restaurantId == null || reservation.getRestaurantId().equals(restaurantId))
+                .toList();
+        List<DiningTable> tables = (restaurantId == null
+                ? tableRepository.findAllByOrderByIdAsc()
+                : tableRepository.findByRestaurantIdOrderByIdAsc(restaurantId));
+        return new StaffDashboardResponse(
+                restaurantId,
                 restaurantResponse(),
-                tableRepository.findAllByOrderByIdAsc().stream().map(this::toTableResponse).toList(),
+                tables.stream().map(this::toTableResponse).toList(),
+                reservations.stream()
+                        .map(reservation -> new StaffReservationResponse(
+                                String.valueOf(reservation.getId()),
+                                reservation.getName(),
+                                reservation.getContact(),
+                                reservation.getPartySize(),
+                                reservation.getDate().toString(),
+                                reservation.getTime().format(TIME_FORMAT),
+                                reservation.getRestaurantName(),
+                                reservation.getSpecialRequests(),
+                                reservation.getTable().getId(),
+                                reservation.getTable().getName(),
+                                reservation.getStatus(),
+                                reservation.getSeatingPreference(),
+                                reservation.getBookingSource(),
+                                reservation.getDurationMinutes()
+                        ))
+                        .toList()
+        );
+    }
+
+    @Transactional(readOnly = true)
+    public AvailabilityDataResponse getAvailabilityData() {
+        List<ReservationAvailabilityResponse> occupancy = new ArrayList<>(
                 reservationRepository.findAllByOrderByDateAscTimeAsc().stream()
                         .map(reservation -> new ReservationAvailabilityResponse(
                                 reservation.getDate().toString(),
                                 reservation.getTime().format(TIME_FORMAT),
                                 reservation.getRestaurantId(),
                                 reservation.getTable().getId(),
-                                reservation.getStatus()
+                                reservation.getStatus(),
+                                reservation.getDurationMinutes()
                         ))
-                        .toList()
+                        .toList());
+        Instant now = Instant.now();
+        holdRepository.findAll().stream()
+                .filter(hold -> hold.getStatus().equals("active") && hold.getExpiresAt().isAfter(now))
+                .map(hold -> new ReservationAvailabilityResponse(
+                        hold.getDate().toString(),
+                        hold.getTime().format(TIME_FORMAT),
+                        hold.getRestaurantId(),
+                        hold.getTable().getId(),
+                        "held",
+                        durationForParty(hold.getPartySize())
+                ))
+                .forEach(occupancy::add);
+        return new AvailabilityDataResponse(
+                restaurantResponse(),
+                tableRepository.findAllByOrderByIdAsc().stream().map(this::toTableResponse).toList(),
+                occupancy
         );
     }
 
@@ -267,13 +321,66 @@ public class ReservationService {
     }
 
     @Transactional(readOnly = true)
+    public List<AvailabilitySlotResponse> getAvailabilitySlots(
+            String restaurantId,
+            LocalDate date,
+            int partySize,
+            String seatingPreference
+    ) {
+        if (date == null || partySize < 1 || partySize > 20) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "Date and a valid party size are required");
+        }
+        String selectedRestaurant = restaurantId == null || restaurantId.isBlank()
+                ? "the-reserve" : restaurantId.trim();
+        if (!RESTAURANTS.containsKey(selectedRestaurant)) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "Choose a valid restaurant");
+        }
+        String preference = normalizeSeatingPreference(seatingPreference);
+        int duration = durationForParty(partySize);
+        List<DiningTable> restaurantTables = tableRepository.findByRestaurantIdOrderByIdAsc(selectedRestaurant);
+        List<Reservation> reservations = reservationRepository.findByDate(date);
+        Instant nowInstant = Instant.now();
+        List<ReservationHold> activeHolds = holdRepository.findAll().stream()
+                .filter(hold -> hold.getStatus().equals("active"))
+                .filter(hold -> hold.getExpiresAt().isAfter(nowInstant))
+                .filter(hold -> hold.getDate().equals(date))
+                .toList();
+        LocalDateTime now = LocalDateTime.now(restaurantTimeZone);
+        LocalDateTime earliest = now.plusMinutes(minimumLeadMinutes);
+        LocalDateTime latest = now.plusDays(bookingWindowDays);
+        List<AvailabilitySlotResponse> slots = new ArrayList<>();
+
+        for (LocalTime time = openTime; !time.isAfter(closeTime.minusMinutes(duration));
+             time = time.plusMinutes(slotInterval)) {
+            LocalDateTime requested = LocalDateTime.of(date, time);
+            boolean inBookingWindow = !requested.isBefore(earliest) && !requested.isAfter(latest);
+            boolean closed = isClosed(selectedRestaurant, date, time, partySize);
+            boolean available = inBookingWindow && !closed
+                    && hasAvailableTable(restaurantTables, reservations, activeHolds,
+                            selectedRestaurant, time, partySize, preference);
+            slots.add(new AvailabilitySlotResponse(time.format(TIME_FORMAT), available));
+        }
+        return slots;
+    }
+
+    @Transactional(readOnly = true)
     public ReservationReportResponse getReport(LocalDate startDate, LocalDate endDate) {
+        return getReport(null, startDate, endDate);
+    }
+
+    @Transactional(readOnly = true)
+    public ReservationReportResponse getReport(String restaurantId, LocalDate startDate, LocalDate endDate) {
         validateReportPeriod(startDate, endDate);
-        List<Reservation> reservations = reservationRepository.findByDateBetweenOrderByDateAscTimeAsc(startDate, endDate);
+        List<Reservation> reservations = reservationRepository.findByDateBetweenOrderByDateAscTimeAsc(startDate, endDate)
+                .stream()
+                .filter(reservation -> restaurantId == null || reservation.getRestaurantId().equals(restaurantId))
+                .toList();
         Map<String, Long> counts = reservations.stream()
                 .collect(java.util.stream.Collectors.groupingBy(Reservation::getStatus,
                         java.util.TreeMap::new, java.util.stream.Collectors.counting()));
-        long totalTableMinutes = Math.max(1, (long) tableRepository.count()
+        long tableCount = restaurantId == null ? tableRepository.count()
+                : tableRepository.findByRestaurantIdOrderByIdAsc(restaurantId).size();
+        long totalTableMinutes = Math.max(1, tableCount
                 * java.time.temporal.ChronoUnit.DAYS.between(startDate, endDate.plusDays(1))
                 * (minutes(closeTime) - minutes(openTime)));
         long reservedMinutes = reservations.stream()
@@ -421,17 +528,35 @@ public class ReservationService {
     }
 
     @Transactional
+    public ReservationResponse updateStaffReservationStatus(long id, String status, String restaurantId) {
+        Reservation reservation = findReservation(id);
+        if (restaurantId != null && !reservation.getRestaurantId().equals(restaurantId)) {
+            throw new ApiException(HttpStatus.NOT_FOUND, "Reservation not found");
+        }
+        return updateStatus(id, status);
+    }
+
+    @Transactional
     public TableResponse addTable(String name, int capacity) {
         return addTable(name, capacity, "indoor", "standard");
     }
 
     @Transactional
     public TableResponse addTable(String name, int capacity, String location, String type) {
+        return addTable(name, capacity, location, type, "the-reserve");
+    }
+
+    @Transactional
+    public TableResponse addTable(String name, int capacity, String location, String type, String restaurantId) {
+        if (!RESTAURANTS.containsKey(restaurantId)) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "Choose a valid restaurant");
+        }
         String normalizedName = name.trim();
         if (tableRepository.findByNameIgnoreCase(normalizedName).isPresent()) {
             throw new ApiException(HttpStatus.CONFLICT, "A table with that name already exists");
         }
         DiningTable table = new DiningTable(normalizedName, capacity);
+        table.setRestaurantId(restaurantId);
         table.setLocation(normalizeTableLocation(location));
         table.setType(normalizeTableType(type));
         return toTableResponse(tableRepository.save(table));
@@ -477,11 +602,19 @@ public class ReservationService {
 
     @Transactional
     public TableResponse updateTableStatus(long id, String status) {
+        return updateTableStatus(id, status, null);
+    }
+
+    @Transactional
+    public TableResponse updateTableStatus(long id, String status, String restaurantId) {
         if (!Set.of("available", "reserved", "occupied", "cleaning").contains(status)) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "Choose a valid table status");
         }
         DiningTable table = tableRepository.findById(id)
                 .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Table not found"));
+        if (restaurantId != null && !table.getRestaurantId().equals(restaurantId)) {
+            throw new ApiException(HttpStatus.NOT_FOUND, "Table not found");
+        }
         table.setOperationalStatus(status);
         table.setOccupied(status.equals("occupied"));
         return toTableResponse(tableRepository.save(table));
@@ -521,19 +654,49 @@ public class ReservationService {
             String excludeHoldToken,
             String seatingPreference
     ) {
-        int start = time.getHour() * 60 + time.getMinute();
-        int duration = durationForParty(partySize);
-        int end = start + duration;
         List<Reservation> reservationsForDate = reservationRepository.findByDate(date);
         List<ReservationHold> activeHolds = holdRepository.findAll().stream()
                 .filter(hold -> hold.getStatus().equals("active"))
-                .filter(hold -> hold.getExpiresAt().isAfter(java.time.Instant.now()))
+                .filter(hold -> hold.getExpiresAt().isAfter(Instant.now()))
                 .filter(hold -> hold.getDate().equals(date))
                 .toList();
-        return tableRepository.findAllForBookingUpdate().stream()
+        return findAvailableTable(tableRepository.findAllForBookingUpdate(), reservationsForDate, activeHolds,
+                restaurantId, time, partySize, excludeReservationId, excludeHoldToken, seatingPreference)
+                .orElseThrow(() -> new ApiException(HttpStatus.CONFLICT, "No available tables for that time and party size"));
+    }
+
+    private boolean hasAvailableTable(
+            List<DiningTable> tables,
+            List<Reservation> reservations,
+            List<ReservationHold> holds,
+            String restaurantId,
+            LocalTime time,
+            int partySize,
+            String seatingPreference
+    ) {
+        return findAvailableTable(tables, reservations, holds, restaurantId, time,
+                partySize, null, null, seatingPreference).isPresent();
+    }
+
+    private Optional<DiningTable> findAvailableTable(
+            List<DiningTable> tables,
+            List<Reservation> reservations,
+            List<ReservationHold> holds,
+            String restaurantId,
+            LocalTime time,
+            int partySize,
+            Long excludeReservationId,
+            String excludeHoldToken,
+            String seatingPreference
+    ) {
+        int start = minutes(time);
+        int duration = durationForParty(partySize);
+        int end = start + duration;
+        return tables.stream()
                 .filter(table -> table.getCapacity() >= partySize)
+                .filter(table -> table.getRestaurantId().equals(restaurantId))
                 .filter(table -> seatingPreference.equals("any") || table.getLocation().equalsIgnoreCase(seatingPreference))
-                .filter(table -> reservationsForDate.stream().noneMatch(reservation ->
+                .filter(table -> reservations.stream().noneMatch(reservation ->
                         (excludeReservationId == null || !reservation.getId().equals(excludeReservationId))
                                 && reservation.getTable().getId().equals(table.getId())
                                 && reservation.getRestaurantId().equals(restaurantId)
@@ -541,14 +704,13 @@ public class ReservationService {
                                 && start < minutes(reservation.getTime()) + reservation.getDurationMinutes()
                                 && end > minutes(reservation.getTime())
                 ))
-                .filter(table -> activeHolds.stream().noneMatch(hold ->
+                .filter(table -> holds.stream().noneMatch(hold ->
                         !hold.getToken().equals(excludeHoldToken)
                                 && hold.getRestaurantId().equals(restaurantId)
                                 && hold.getTable().getId().equals(table.getId())
                                 && start < minutes(hold.getTime()) + durationForParty(hold.getPartySize())
                                 && end > minutes(hold.getTime())))
-                .findFirst()
-                .orElseThrow(() -> new ApiException(HttpStatus.CONFLICT, "No available tables for that time and party size"));
+                .findFirst();
     }
 
     private boolean hasAvailableTable(String restaurantId, LocalDate date, LocalTime time, int partySize, String preference) {
@@ -626,6 +788,8 @@ public class ReservationService {
                 closeTime.format(TIME_FORMAT),
                 slotInterval,
                 diningDurationMinutes,
+                shortPartyDurationMinutes,
+                largePartyDurationMinutes,
                 restaurantTimeZone.getId()
         );
     }
@@ -692,11 +856,12 @@ public class ReservationService {
 
     private TableResponse toTableResponse(DiningTable table) {
         return new TableResponse(table.getId(), table.getName(), table.getCapacity(), table.isOccupied(),
-                table.getLocation(), table.getType(), table.getOperationalStatus());
+                table.getLocation(), table.getType(), table.getOperationalStatus(), table.getRestaurantId());
     }
 
     private UserResponse toUserResponse(AppUser user) {
-        return new UserResponse(user.getId(), user.getName(), user.getEmail(), user.getPhone(), user.getRole(), user.getCreatedAt());
+        return new UserResponse(user.getId(), user.getName(), user.getEmail(), user.getPhone(),
+                user.getRole(), user.getCreatedAt(), user.getRestaurantId());
     }
 
     private RestaurantClosureResponse toClosureResponse(RestaurantClosure closure) {

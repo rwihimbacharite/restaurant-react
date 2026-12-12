@@ -10,6 +10,7 @@ import com.thereserve.restaurant.dto.TableCreateRequest;
 import com.thereserve.restaurant.dto.TableResponse;
 import com.thereserve.restaurant.dto.TableUpdateRequest;
 import com.thereserve.restaurant.dto.StaffAccountRequest;
+import com.thereserve.restaurant.dto.StaffRestaurantAssignmentRequest;
 import com.thereserve.restaurant.dto.UserResponse;
 import com.thereserve.restaurant.service.ReservationService;
 import com.thereserve.restaurant.service.UserService;
@@ -64,7 +65,9 @@ public class AdminController {
     @PostMapping("/tables")
     @ResponseStatus(HttpStatus.CREATED)
     public TableResponse addTable(@Valid @RequestBody TableCreateRequest request) {
-        return reservationService.addTable(request.name(), request.capacity(), request.location(), request.type());
+        return reservationService.addTable(request.name(), request.capacity(), request.location(),
+                request.type(), request.restaurantId() == null || request.restaurantId().isBlank()
+                        ? "the-reserve" : request.restaurantId().trim());
     }
 
     @PutMapping("/tables/{id}")
@@ -87,6 +90,12 @@ public class AdminController {
     @ResponseStatus(HttpStatus.CREATED)
     public UserResponse createStaff(@Valid @RequestBody StaffAccountRequest request) {
         return userService.createStaff(request);
+    }
+
+    @PutMapping("/staff/{id}/restaurant")
+    public UserResponse assignStaffRestaurant(@PathVariable long id,
+                                              @Valid @RequestBody StaffRestaurantAssignmentRequest request) {
+        return userService.assignManagerRestaurant(id, request.restaurantId());
     }
 
     @GetMapping("/reports/reservations")

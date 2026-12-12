@@ -2,6 +2,7 @@ package com.thereserve.restaurant.controller;
 
 import com.thereserve.restaurant.dto.AvailabilityDataResponse;
 import com.thereserve.restaurant.dto.AvailabilityResponse;
+import com.thereserve.restaurant.dto.AvailabilitySlotResponse;
 import com.thereserve.restaurant.dto.DateTimeResponse;
 import com.thereserve.restaurant.service.ReservationService;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -10,6 +11,7 @@ import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.bind.annotation.RequestParam;
 import java.time.LocalDate;
 import java.time.LocalTime;
+import java.util.List;
 
 import java.time.Instant;
 import java.time.LocalTime;
@@ -29,6 +31,16 @@ public class AppDataController {
     @GetMapping("/data")
     public AvailabilityDataResponse getData() {
         return reservationService.getAvailabilityData();
+    }
+
+    @GetMapping("/availability/slots")
+    public List<AvailabilitySlotResponse> getAvailabilitySlots(
+            @RequestParam(required = false) String restaurantId,
+            @RequestParam LocalDate date,
+            @RequestParam int partySize,
+            @RequestParam(required = false, defaultValue = "any") String seatingPreference
+    ) {
+        return reservationService.getAvailabilitySlots(restaurantId, date, partySize, seatingPreference);
     }
 
     @GetMapping("/availability")

@@ -6,6 +6,8 @@ public record RestaurantResponse(
         String closeTime,
         int slotInterval,
         int diningDurationMinutes,
+        int shortPartyDurationMinutes,
+        int largePartyDurationMinutes,
         String timeZone
 ) {
 }

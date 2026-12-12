@@ -47,15 +47,14 @@ public class SecurityConfig {
                         .csrfTokenRepository(CookieCsrfTokenRepository.withHttpOnlyFalse())
                         .csrfTokenRequestHandler(new CsrfTokenRequestAttributeHandler()))
                 .authorizeHttpRequests(authorize -> authorize
-                        .requestMatchers(HttpMethod.GET, "/api/data", "/api/datetime", "/api/availability", "/api/auth/csrf").permitAll()
+                        .requestMatchers(HttpMethod.GET, "/api/data", "/api/datetime", "/api/availability",
+                                "/api/availability/slots", "/api/auth/csrf").permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/restaurants/*/reviews").permitAll()
                         .requestMatchers(HttpMethod.POST, "/api/auth/login", "/api/auth/register").permitAll()
                         .requestMatchers("/api/auth/logout").authenticated()
                         .requestMatchers("/api/admin/**").hasRole("ADMIN")
                         .requestMatchers("/api/staff/**").hasAnyRole("ADMIN", "MANAGER", "HOST")
                         .requestMatchers("/api/account/**").hasRole("USER")
-                        .requestMatchers(HttpMethod.POST, "/api/waitlist").permitAll()
-                        .requestMatchers(HttpMethod.GET, "/api/waitlist/*").permitAll()
                         .requestMatchers(HttpMethod.POST, "/api/reservations").permitAll()
                         .requestMatchers(HttpMethod.POST, "/api/reservations/hold").permitAll()
                         .requestMatchers(HttpMethod.DELETE, "/api/reservations/hold/*").permitAll()

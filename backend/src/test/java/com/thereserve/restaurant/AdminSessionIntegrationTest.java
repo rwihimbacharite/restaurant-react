@@ -61,7 +61,7 @@ class AdminSessionIntegrationTest {
 
         mockMvc.perform(get("/api/admin/data").session(session))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.tables.length()", is(6)));
+                .andExpect(jsonPath("$.tables.length()", is(31)));
 
         mockMvc.perform(post("/api/auth/logout")
                         .session(session)

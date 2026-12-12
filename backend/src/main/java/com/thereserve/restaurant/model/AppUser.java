@@ -47,6 +47,9 @@ public class AppUser {
     @Column(nullable = false, length = 20)
     private String role;
 
+    @Column(length = 50)
+    private String restaurantId;
+
     @Column(name = "created_at", nullable = false)
     private Instant createdAt;
 
@@ -124,6 +127,14 @@ public class AppUser {
 
     public void setRole(String role) {
         this.role = role;
+    }
+
+    public String getRestaurantId() {
+        return restaurantId;
+    }
+
+    public void setRestaurantId(String restaurantId) {
+        this.restaurantId = restaurantId;
     }
 
     public Instant getCreatedAt() {
