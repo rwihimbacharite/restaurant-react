@@ -97,3 +97,7 @@ The completed student testing report, PDF, detailed test records, and runtime-va
 ## MVP scope and limitations
 
 The current MVP covers local account management, basic restaurant search, guest/account booking, availability, confirmation-code access, and administrator table/reservation operations. Email/SMS verification, password reset delivery, social sign-in, notifications, waitlist management, payment processing, reviews, advanced floor plans, exports, external integrations, and production-scale service-level targets are not connected or verified. The restaurant catalog remains application data rather than a manager-configurable multi-branch catalog. The backend session cookie must be served over HTTPS in production; configure `SESSION_COOKIE_SECURE=true` behind TLS.
+
+## Detailed project documentation
+
+See [PROJECT_DOCUMENTATION.md](docs/PROJECT_DOCUMENTATION.md) for the complete project guide, including architecture, role-based workflows, configuration options, API overview, testing, and an interface screenshot catalog.
