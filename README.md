@@ -75,6 +75,10 @@ npm run build
 - Search restaurant names/cuisines and sort by rating; manage reservation statuses and dining-table capacity from the administrator dashboard.
 - Keep restaurant settings, tables, reservations, and users in PostgreSQL through Spring Data JPA repositories.
 
+## Detailed architecture
+
+The detailed architecture documentation covers the runtime component diagram, React route and state responsibilities, Spring MVC/controller-service-repository layers, security and authorization boundaries, domain entities, persistence behavior, request flows, and local/test/deployment variants. See [PROJECT_DOCUMENTATION.md](docs/PROJECT_DOCUMENTATION.md#3-system-architecture).
+
 ## Test and evidence
 
 Run the backend integration suite and frontend build:
