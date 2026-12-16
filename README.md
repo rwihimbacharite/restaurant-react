@@ -22,7 +22,7 @@ Edit `backend/.env` and set `DB_PASSWORD` and `APP_ADMIN_PASSWORD` to values for
 If you need to create the database and role, run the following in `psql` as a PostgreSQL administrator, replacing the example password:
 
 ```sql
-CREATE ROLE manager WITH LOGIN PASSWORD 'replace-with-your-postgres-password';
+CREATE ROLE manager WITH LOGIN PASSWORD 'charite123';
 CREATE DATABASE "restaurant reservation" OWNER manager;
 ```
 
